@@ -338,7 +338,9 @@ const cellCentre = (c, r) => [SHEET.gridX + (c + .5) * SHEET.cellW, rowTop(r) + 
 const VISION = {
   dark: .62,          // a pixel is "black ink" when it is this much darker than its surroundings
   minSat: .22,        // less colourful than this is paper, pencil or shadow
-  pinkFrom: 285, yellowFrom: 35, greenFrom: 80, greenTo: 175,   // hue boundaries, degrees
+  // hue boundaries, degrees, after correcting for the paper's colour. Measured on the class's neon stickers
+  // (phone photo, indoor light): pink ~349, yellow ~52, green ~102. Cuts sit halfway between them.
+  pinkFrom: 285, yellowFrom: 21, greenFrom: 77, greenTo: 175,
   vote: .4,           // share of a square's samples that must agree on a colour
   stable: 4,          // identical readings in a row before a sheet is added
   every: 110,         // ms between readings
