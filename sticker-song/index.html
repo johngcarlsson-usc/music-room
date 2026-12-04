@@ -166,10 +166,10 @@ video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-eve
 <div id="stage">
   <canvas id="canvas"></canvas>
   <div class="turns" id="turns" role="group" aria-label="Turn the music around">
-    <button data-tf="none" aria-pressed="true" title="Play pieces as they were written">Normal</button>
-    <button data-tf="back" aria-pressed="false" title="Play right to left (B)"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg><span class="label">Backwards</span></button>
-    <button data-tf="flip" aria-pressed="false" title="High notes become low notes (U)"><svg viewBox="0 0 24 24"><path d="M7 4 3 8h3v8h2V8h3L7 4zm10 16 4-4h-3V8h-2v8h-3l4 4z"/></svg><span class="label">Upside down</span></button>
-    <button data-tf="both" aria-pressed="false" title="Backwards and upside down">Both</button>
+    <button data-tf="none" aria-pressed="true" title="Play pieces as they were written">Original</button>
+    <button data-tf="back" aria-pressed="false" title="Retrograde: play it backwards, right to left (B)"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg><span class="label">Retrograde</span></button>
+    <button data-tf="flip" aria-pressed="false" title="Inversion: flip it upside down, so high notes become low notes (U)"><svg viewBox="0 0 24 24"><path d="M7 4 3 8h3v8h2V8h3L7 4zm10 16 4-4h-3V8h-2v8h-3l4 4z"/></svg><span class="label">Inversion</span></button>
+    <button data-tf="both" aria-pressed="false" title="Retrograde inversion: backwards and upside down">Both</button>
   </div>
   <div id="game" hidden>
     <div class="g-card">
@@ -468,10 +468,11 @@ function drumKit(id) { if (!kitCache[id]) { try { kitCache[id] = DRUM_KITS[id].m
 const stepSeconds = () => 60 / S.tempo / S.split;
 function rowMidi(r) { const steps = SCALES[S.scale].steps; return 12 * (S.octave + 1) + KEYS.indexOf(S.key) + steps[ROWS_MELODY - 1 - r]; }
 const noteName = m => KEYS[m % 12] + (Math.floor(m / 12) - 1);
-/* Turn it around: Backwards swaps left and right, Upside down swaps high and low notes (drums stay put).
+/* Turn it around: retrograde swaps left and right, inversion swaps high and low notes (drums stay put).
    Each turn undoes itself, so the same function maps a square on screen to the square on the sheet. */
-const TURNS = { none: "Normal", back: "Backwards", flip: "Upside down", both: "Both" };
-const TURN_SAYS = { none: "", back: "It's playing backwards!", flip: "It's playing upside down!", both: "It's playing backwards and upside down!" };
+const TURNS = { none: "Original", back: "Retrograde", flip: "Inversion", both: "Retrograde inversion" };
+const TURN_SAYS = { none: "", back: "Retrograde: it's playing backwards!", flip: "Inversion: it's playing upside down!", both: "Retrograde inversion: backwards and upside down!" };
+const TURN_MS = 750;                                          // how long the stickers take to slide to their new places
 function turnRC(r, c, tf) {
   const back = tf === "back" || tf === "both", flip = tf === "flip" || tf === "both";
   return [flip && r < ROWS_MELODY ? ROWS_MELODY - 1 - r : r, back ? COLS - 1 - c : c];
@@ -903,11 +904,22 @@ function drawGrid(now) {
   });
   // stickers
   const rad = Math.min(G.colW, G.rowH) * .38, cells = view(p);
-  for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) {
-    const ch = cells[r * COLS + c], x = G.x0 + (c + .5) * G.colW, y = rowY(r) + G.rowH / 2;
+  for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) {          // empty squares
+    if (cells[r * COLS + c] !== ".") continue;
+    const x = G.x0 + (c + .5) * G.colW, y = rowY(r) + G.rowH / 2;
+    if (r >= ROWS_MELODY) drumX(ctx, x, y, rad * .25, 2, "#c3d3e4");
+    else { ctx.setLineDash([3, 4]); ctx.strokeStyle = "#d5dbe2"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  }
+  // each sticker slides from where the last turn put it to where this one does
+  const an = state.turnAnim, k = an ? Math.min(1, (now - an.t0) / TURN_MS) : 1, e = k < .5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+  if (an && k >= 1) state.turnAnim = null;
+  const at = (r, c) => [G.x0 + (c + .5) * G.colW, rowY(r) + G.rowH / 2];
+  for (let sr = 0; sr < NROWS; sr++) for (let sc = 0; sc < COLS; sc++) {
+    const ch = p.cells[sr * COLS + sc]; if (ch === ".") continue;
+    const [r, c] = turnRC(sr, sc, state.tf), [x1, y1] = at(r, c);
+    let x = x1, y = y1;
+    if (k < 1) { const [r0, c0] = turnRC(sr, sc, an.from), [x0, y0] = at(r0, c0); x = x0 + (x1 - x0) * e; y = y0 + (y1 - y0) * e; }
     const drum = r >= ROWS_MELODY;
-    if (ch === "." && drum) { drumX(ctx, x, y, rad * .25, 2, "#c3d3e4"); continue; }
-    if (ch === ".") { ctx.setLineDash([3, 4]); ctx.strokeStyle = "#d5dbe2"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.stroke(); ctx.setLineDash([]); continue; }
     const t = playingHere ? now - (state.bumps[r * COLS + c] || -1e9) : 1e9, b = t < 220 ? Math.sin(t / 220 * Math.PI) : 0;
     if (drum) { drumX(ctx, x, y, rad * .62 * (1 + .18 * b), Math.max(5, rad * .3)); continue; }
     ctx.fillStyle = STICKERS[ch].fill; ctx.beginPath(); ctx.arc(x, y, rad * (1 + .18 * b), 0, 7); ctx.fill();
@@ -1207,6 +1219,7 @@ $("btn-game").onclick = () => game.on ? endGame() : startGame();
 
 /* ---------- turn it around ---------- */
 function setTurn(tf) {
+  if (tf !== state.tf) state.turnAnim = { from: state.tf, t0: performance.now() };
   state.tf = tf;
   document.querySelectorAll("#turns button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tf === tf)));
   renderGame();
