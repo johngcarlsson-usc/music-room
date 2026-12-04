@@ -407,27 +407,32 @@ const DEFAULTS = {
 /* The printed sheet, in millimetres. It fits Letter and A4 in landscape.
    The scanner finds the four black corner squares and reads the drawing box from these numbers. */
 const SHEET = {
-  w: 260, h: 185, marker: 15, hole: 6,        // corner squares; the top-left one has a hole so we know which way is up
+  w: 260, h: 185, marker: 10, hole: 4,        // corner squares (small, to save toner); the top-left one has a hole so we know which way is up
   box: { x: 24, y: 22, w: 180, h: 146 },      // the drawing box
   inst: { x: 217, y0: 41, gap: 21.5, r: 4.4 },  // the instrument bubbles, top to bottom (centres)
   inset: 2.5,                                 // stay this far inside the box's printed edge when reading
   name: { x: 84, y: 1, w: 96, h: 15 },        // the name line, photographed for the line-up
 };
-const MARKERS = [[SHEET.marker / 2, SHEET.marker / 2], [SHEET.w - SHEET.marker / 2, SHEET.marker / 2], [SHEET.w - SHEET.marker / 2, SHEET.h - SHEET.marker / 2], [SHEET.marker / 2, SHEET.h - SHEET.marker / 2]];
+/* Corner squares the scanner accepts: today's small ones, and the bigger ones on sheets printed before. */
+const MARKER_SPECS = [{ marker: SHEET.marker, hole: SHEET.hole }, { marker: 15, hole: 6 }];
+const markersOf = sp => [[sp.marker / 2, sp.marker / 2], [SHEET.w - sp.marker / 2, sp.marker / 2], [SHEET.w - sp.marker / 2, SHEET.h - sp.marker / 2], [sp.marker / 2, SHEET.h - sp.marker / 2]];
+const MARKERS = markersOf(MARKER_SPECS[0]);
 const READ = { x: SHEET.box.x + SHEET.inset, y: SHEET.box.y + SHEET.inset, w: SHEET.box.w - 2 * SHEET.inset, h: SHEET.box.h - 2 * SHEET.inset };
 const cellCentre = (c, r) => [READ.x + (c + .5) * READ.w / COLS, READ.y + (r + .5) * READ.h / ROWS];
 
 /* How the camera finds marker ink (after correcting for the colour of the paper). */
 const VISION = {
   dark: .62,          // corner squares: this much darker than their surroundings
-  black: .7,          // a grey pixel is ink when it is darker than this share of the paper
+  black: .78,         // a grey pixel is ink when it is darker than this share of the paper (pencil: .86)
+  speck: 1.2,         // bits of ink smaller than this many square millimetres are specks, not drawing
   minSat: .3,         // colourful ink: at least this colourful...
   pale: .93,          // ...and darker than this, unless it is very colourful (yellow, highlighters)
   // hue boundaries, degrees
   redFrom: 330, yellowFrom: 18, greenFrom: 72, blueFrom: 170,
   stable: 3,          // matching readings in a row before a sheet is added
-  every: 120,         // ms between readings
-  scanPpm: 1.1,       // pixels per millimetre for the quick readings while a sheet is held up
+  every: 150,         // ms between readings
+  scanPpm: 1.1,       // pixels per millimetre for the first look, in the small picture used to find the corners
+  livePpm: 2,         // pixels per millimetre for the readings while a sheet is held up (from the full-size camera picture)
   keepPpm: 2.6,       // pixels per millimetre for the picture that is kept
 };
 
@@ -696,8 +701,9 @@ function analyse(img) {
   if (cands.length < 4) return null;
   cands.sort((a, b) => b.cnt - a.cnt); cands.length = Math.min(cands.length, 16);
   // the four that sit like the sheet's corners
-  const expect = ((SHEET.w - SHEET.marker) * (SHEET.h - SHEET.marker)) / (SHEET.marker * SHEET.marker - SHEET.hole * SHEET.hole / 4);
-  const aspect0 = (SHEET.w - SHEET.marker) / (SHEET.h - SHEET.marker), m = cands.length, dist = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
+  // how big the corner squares should look next to the whole sheet, and the sheet's shape, for each size of square
+  const fits = MARKER_SPECS.map(sp => ({ sp, e: ((SHEET.w - sp.marker) * (SHEET.h - sp.marker)) / (sp.marker * sp.marker - sp.hole * sp.hole / 4), a: (SHEET.w - sp.marker) / (SHEET.h - sp.marker) }));
+  const m = cands.length, dist = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
   let best = null;
   for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) for (let c = b + 1; c < m; c++) for (let e = c + 1; e < m; e++) {
     const q = [cands[a], cands[b], cands[c], cands[e]];
@@ -713,34 +719,37 @@ function analyse(img) {
     }
     if (!convex) continue;
     const ratio = Math.abs(area) / 2 / (cnts.reduce((s, v) => s + v, 0) / 4);
-    if (ratio < expect / 3 || ratio > expect * 3) continue;
+    if (!fits.some(x => ratio > x.e / 3 && ratio < x.e * 3)) continue;
     const s01 = dist(q[0], q[1]), s12 = dist(q[1], q[2]), s23 = dist(q[2], q[3]), s30 = dist(q[3], q[0]);
     if (Math.min(s01, s23) / Math.max(s01, s23) < .55 || Math.min(s12, s30) / Math.max(s12, s30) < .55) continue;
     let asp = (s01 + s23) / (s12 + s30); if (asp < 1) asp = 1 / asp;
     if (asp < 1.05 || asp > 2.4) continue;
-    const score = Math.abs(Math.log(ratio / expect)) + 1.5 * Math.abs(Math.log(asp / aspect0)) + .3 * Math.log(spread) + (holes ? 0 : .6);
-    if (!best || score < best.score) best = { q, score, holes };
+    const score = Math.min(...fits.map(x => Math.abs(Math.log(ratio / x.e)) + 1.5 * Math.abs(Math.log(asp / x.a)))) + .3 * Math.log(spread) + (holes ? 0 : .6);
+    if (!best || score < best.score) best = { q, score, holes, ratio };
   }
   if (!best) return null;
   // which corner is top-left: the hollow one, or else the long edge nearest the top of the picture
   // Try the hollow corner as top-left first, then the other turns. A turn is accepted only if, mapped back
   // onto the picture, all four corner squares are dark with paper beside them and the top-left one has its hole.
   const q = best.q, hi = q.findIndex(o => o.hollow);
+  const specOrder = fits.slice().sort((x, y) => Math.abs(Math.log(best.ratio / x.e)) - Math.abs(Math.log(best.ratio / y.e))).map(x => x.sp);
   const starts = hi >= 0 ? [hi, (hi + 1) % 4, (hi + 2) % 4, (hi + 3) % 4] : [0, 1, 2, 3];
   for (const start of starts) {
     const ordered = [0, 1, 2, 3].map(i => q[(start + i) % 4]);
-    const H = homography(MARKERS, ordered.map(o => [o.cx, o.cy])); if (!H || !checkMarkers(gray, w, h, H)) continue;
-    const rd = readDrawing(img, H, VISION.scanPpm); if (!rd) return null;
-    return { H, quad: ordered.map(o => [o.cx, o.cy]), cells: rd.cells, sure: start === hi };
+    for (const sp of specOrder) {
+      const H = homography(markersOf(sp), ordered.map(o => [o.cx, o.cy])); if (!H || !checkMarkers(gray, w, h, H, sp)) continue;
+      const rd = readDrawing(img, H, VISION.scanPpm); if (!rd) return null;
+      return { H, quad: ordered.map(o => [o.cx, o.cy]), cells: rd.cells, sure: start === hi };
+    }
   }
   return null;
 }
-function checkMarkers(gray, w, h, H) {
+function checkMarkers(gray, w, h, H, sp = MARKER_SPECS[0]) {
   const at = (x, y) => { const [u, v] = project(H, x, y), X = Math.round(u), Y = Math.round(v); return X < 0 || Y < 0 || X >= w || Y >= h ? -1 : gray[Y * w + X]; };
-  const M = SHEET.marker, inner = (SHEET.hole / 2 + M / 2) / 2;          // halfway between the hole's edge and the square's edge
+  const M = sp.marker, inner = (sp.hole / 2 + M / 2) / 2, MK = markersOf(sp);          // halfway between the hole's edge and the square's edge
   let holeOK = false;
   for (let k = 0; k < 4; k++) {
-    const [mx, my] = MARKERS[k], sx = mx < SHEET.w / 2 ? 1 : -1, sy = my < SHEET.h / 2 ? 1 : -1;
+    const [mx, my] = MK[k], sx = mx < SHEET.w / 2 ? 1 : -1, sy = my < SHEET.h / 2 ? 1 : -1;
     const ink = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => at(mx + a * inner, my + b * inner));
     const paper = [[M / 2 + 3, 0], [0, M / 2 + 3], [M / 2 + 3, M / 2 + 3]].map(([a, b]) => at(mx + sx * a, my + sy * b));
     if (ink.includes(-1) || paper.includes(-1)) return false;
@@ -785,16 +794,24 @@ function inkMap(R) {
     const i = y * w + x, k = i * 4, o = (Math.floor(y / bs) * bw + Math.floor(x / bs)) * 3;
     raw[i] = inkClass(data[k] / white[o], data[k + 1] / white[o + 1], data[k + 2] / white[o + 2]);
   }
-  // drop specks: keep ink with enough ink around it
-  const ink = new Uint8Array(n);
-  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
-    const i = y * w + x; if (!raw[i]) continue;
-    let c = 0; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (raw[i + dy * w + dx]) c++;
-    if (c >= 4) ink[i] = raw[i];
+  // drop specks: small separate bits of "ink" (paper grain, dust) go; any line, however thin, stays
+  const ink = new Uint8Array(n), seen = new Uint8Array(n), stack = new Int32Array(n), comp = [];
+  const minPx = Math.max(4, Math.round(VISION.speck * ppm * ppm));
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!raw[s0] || seen[s0]) continue;
+    let sp = 0; stack[sp++] = s0; seen[s0] = 1; comp.length = 0;
+    while (sp) {
+      const i = stack[--sp], x = i % w; comp.push(i);
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx, j = i + dy * w + dx; if (X < 0 || X >= w || j < 0 || j >= n || seen[j] || !raw[j]) continue;
+        seen[j] = 1; stack[sp++] = j;
+      }
+    }
+    if (comp.length >= minPx) for (const i of comp) ink[i] = raw[i];
   }
   return ink;
 }
-const blackCut = () => S.pen === "pencil" ? .84 : VISION.black;
+const blackCut = () => S.pen === "pencil" ? .86 : VISION.black;
 function inkClass(R, G, B) {
   R = Math.min(1.3, R); G = Math.min(1.3, G); B = Math.min(1.3, B);
   const mx = Math.max(R, G, B), mn = Math.min(R, G, B), sat = mx > 0 ? (mx - mn) / mx : 0;
@@ -813,7 +830,7 @@ function inkClass(R, G, B) {
 function inkNotes(ink, w, h, ppm) {
   const cells = new Array(NCELLS).fill("."), rowH = h / ROWS, gapMax = Math.round(1.6 * ppm);
   for (let c = 0; c < COLS; c++) {
-    const x0 = Math.floor(c * w / COLS), x1 = Math.floor((c + 1) * w / COLS), need = Math.max(1, Math.round((x1 - x0) * .12));
+    const x0 = Math.floor(c * w / COLS), x1 = Math.floor((c + 1) * w / COLS), need = Math.max(1, Math.round((x1 - x0) * .06));
     const runs = []; let cur = null, gap = 0;
     for (let y = 0; y < h; y++) {
       let cnt = 0; const votes = [0, 0, 0, 0, 0, 0];
@@ -894,9 +911,9 @@ async function startScan() {
   state.scanning = true; $("camwrap").hidden = false; $("turns").hidden = true; $("btn-scan").setAttribute("aria-pressed", "true");
   camMsg("Starting the camera…"); ensureAudio();
   try {
-    const video_ = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    const video_ = { width: { ideal: 1920 }, height: { ideal: 1080 } };
     if (S.camera) video_.deviceId = { exact: S.camera };
-    scan.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: video_ }).catch(e => { if (S.camera && e.name === "OverconstrainedError") { S.camera = ""; saveSettings(); return navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 } } }); } throw e; });
+    scan.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: video_ }).catch(e => { if (S.camera && e.name === "OverconstrainedError") { S.camera = ""; saveSettings(); return navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1920 }, height: { ideal: 1080 } } }); } throw e; });
     if (!state.scanning) { stopTracks(); return; }
     video.srcObject = scan.stream; await video.play();
     Object.assign(scan, { res: null, last: "", same: 0, armed: true, lostSince: 0 });
@@ -932,7 +949,15 @@ function scanTick(now) {
     return;
   }
   scan.lostSince = 0; scan.res = res; scan.img = img;
-  try { res.insts = readBubbles(img, res.H); } catch (e) { res.insts = []; }
+  // read again from the full-size picture: thin pen lines nearly vanish in the small one
+  try {
+    if (k < 1) {
+      if (fcv.width !== vw || fcv.height !== vh) { fcv.width = vw; fcv.height = vh; }
+      fctx.drawImage(video, 0, 0); const full = fctx.getImageData(0, 0, vw, vh);
+      const rd = readDrawing(full, res.H, VISION.livePpm, 1 / k); if (rd) res.cells = rd.cells;
+      res.insts = readBubbles(full, res.H, 1 / k);
+    } else res.insts = readBubbles(img, res.H);
+  } catch (e) { console.warn(e); res.insts = res.insts || []; }
   const count = noteCount(res.cells);
   // a drawing reads a little differently from frame to frame, so "the same" allows a few notes' difference
   if (scan.last && diffCells(res.cells, scan.last) <= Math.max(3, Math.round(count * .15))) scan.same++; else scan.same = 1;
@@ -1478,7 +1503,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 layout(); renderDock(); renderStrip(); requestAnimationFrame(loop);
-window.drawsong = { get pieces() { return pieces; }, readBubbles, glides, rereadAll, INSTR, sparks: () => sparks, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, READ, MARKERS, cellCentre, readDrawing, inkMap, inkNotes, rasterURL, nameStrip, onsets, scan, state, addScanned, renderStrip, persist, COLS, ROWS };
+window.drawsong = { get pieces() { return pieces; }, VISION, readBubbles, glides, rereadAll, INSTR, sparks: () => sparks, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, READ, MARKERS, cellCentre, readDrawing, inkMap, inkNotes, rasterURL, nameStrip, onsets, scan, state, addScanned, renderStrip, persist, COLS, ROWS };
 </script>
 </body>
 </html>

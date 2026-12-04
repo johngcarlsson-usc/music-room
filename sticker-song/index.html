@@ -391,12 +391,15 @@ const DEFAULTS = {
 /* The printed sheet, in millimetres. It fits Letter and A4 in landscape.
    The scanner finds the four black corner squares and reads every square from these numbers. */
 const SHEET = {
-  w: 260, h: 185, marker: 15, hole: 6,        // corner squares; the top-left one has a hole so we know which way is up
+  w: 260, h: 185, marker: 10, hole: 4,        // corner squares (small, to save toner); the top-left one has a hole so we know which way is up
   gridX: 46, gridY: 20, cellW: 24, cellH: 23, drumGap: 4,
   labelX: 18, labelW: 25,
   name: { x: 84, y: 1, w: 96, h: 15 },        // the name line, photographed for the line-up
 };
-const MARKERS = [[SHEET.marker / 2, SHEET.marker / 2], [SHEET.w - SHEET.marker / 2, SHEET.marker / 2], [SHEET.w - SHEET.marker / 2, SHEET.h - SHEET.marker / 2], [SHEET.marker / 2, SHEET.h - SHEET.marker / 2]];
+/* Corner squares the scanner accepts: today's small ones, and the bigger ones on sheets printed before. */
+const MARKER_SPECS = [{ marker: SHEET.marker, hole: SHEET.hole }, { marker: 15, hole: 6 }];
+const markersOf = sp => [[sp.marker / 2, sp.marker / 2], [SHEET.w - sp.marker / 2, sp.marker / 2], [SHEET.w - sp.marker / 2, SHEET.h - sp.marker / 2], [sp.marker / 2, SHEET.h - sp.marker / 2]];
+const MARKERS = markersOf(MARKER_SPECS[0]);
 const rowTop = r => SHEET.gridY + r * SHEET.cellH + (r >= ROWS_MELODY ? SHEET.drumGap : 0);
 const cellCentre = (c, r) => [SHEET.gridX + (c + .5) * SHEET.cellW, rowTop(r) + SHEET.cellH / 2];
 
@@ -643,8 +646,9 @@ function analyse(img) {
   if (cands.length < 4) return null;
   cands.sort((a, b) => b.cnt - a.cnt); cands.length = Math.min(cands.length, 16);
   // the four that sit like the sheet's corners
-  const expect = ((SHEET.w - SHEET.marker) * (SHEET.h - SHEET.marker)) / (SHEET.marker * SHEET.marker - SHEET.hole * SHEET.hole / 4);
-  const aspect0 = (SHEET.w - SHEET.marker) / (SHEET.h - SHEET.marker), m = cands.length, dist = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
+  // how big the corner squares should look next to the whole sheet, and the sheet's shape, for each size of square
+  const fits = MARKER_SPECS.map(sp => ({ sp, e: ((SHEET.w - sp.marker) * (SHEET.h - sp.marker)) / (sp.marker * sp.marker - sp.hole * sp.hole / 4), a: (SHEET.w - sp.marker) / (SHEET.h - sp.marker) }));
+  const m = cands.length, dist = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
   let best = null;
   for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) for (let c = b + 1; c < m; c++) for (let e = c + 1; e < m; e++) {
     const q = [cands[a], cands[b], cands[c], cands[e]];
@@ -660,34 +664,37 @@ function analyse(img) {
     }
     if (!convex) continue;
     const ratio = Math.abs(area) / 2 / (cnts.reduce((s, v) => s + v, 0) / 4);
-    if (ratio < expect / 3 || ratio > expect * 3) continue;
+    if (!fits.some(x => ratio > x.e / 3 && ratio < x.e * 3)) continue;
     const s01 = dist(q[0], q[1]), s12 = dist(q[1], q[2]), s23 = dist(q[2], q[3]), s30 = dist(q[3], q[0]);
     if (Math.min(s01, s23) / Math.max(s01, s23) < .55 || Math.min(s12, s30) / Math.max(s12, s30) < .55) continue;
     let asp = (s01 + s23) / (s12 + s30); if (asp < 1) asp = 1 / asp;
     if (asp < 1.05 || asp > 2.4) continue;
-    const score = Math.abs(Math.log(ratio / expect)) + 1.5 * Math.abs(Math.log(asp / aspect0)) + .3 * Math.log(spread) + (holes ? 0 : .6);
-    if (!best || score < best.score) best = { q, score, holes };
+    const score = Math.min(...fits.map(x => Math.abs(Math.log(ratio / x.e)) + 1.5 * Math.abs(Math.log(asp / x.a)))) + .3 * Math.log(spread) + (holes ? 0 : .6);
+    if (!best || score < best.score) best = { q, score, holes, ratio };
   }
   if (!best) return null;
   // which corner is top-left: the hollow one, or else the long edge nearest the top of the picture
   // Try the hollow corner as top-left first, then the other turns. A turn is accepted only if, mapped back
   // onto the picture, all four corner squares are dark with paper beside them and the top-left one has its hole.
   const q = best.q, hi = q.findIndex(o => o.hollow);
+  const specOrder = fits.slice().sort((x, y) => Math.abs(Math.log(best.ratio / x.e)) - Math.abs(Math.log(best.ratio / y.e))).map(x => x.sp);
   const starts = hi >= 0 ? [hi, (hi + 1) % 4, (hi + 2) % 4, (hi + 3) % 4] : [0, 1, 2, 3];
   for (const start of starts) {
     const ordered = [0, 1, 2, 3].map(i => q[(start + i) % 4]);
-    const H = homography(MARKERS, ordered.map(o => [o.cx, o.cy])); if (!H || !checkMarkers(gray, w, h, H)) continue;
-    const cells = readCells(img, H); if (!cells) return null;
-    return { H, quad: ordered.map(o => [o.cx, o.cy]), cells, sure: start === hi };
+    for (const sp of specOrder) {
+      const H = homography(markersOf(sp), ordered.map(o => [o.cx, o.cy])); if (!H || !checkMarkers(gray, w, h, H, sp)) continue;
+      const cells = readCells(img, H); if (!cells) return null;
+      return { H, quad: ordered.map(o => [o.cx, o.cy]), cells, sure: start === hi };
+    }
   }
   return null;
 }
-function checkMarkers(gray, w, h, H) {
+function checkMarkers(gray, w, h, H, sp = MARKER_SPECS[0]) {
   const at = (x, y) => { const [u, v] = project(H, x, y), X = Math.round(u), Y = Math.round(v); return X < 0 || Y < 0 || X >= w || Y >= h ? -1 : gray[Y * w + X]; };
-  const M = SHEET.marker, inner = (SHEET.hole / 2 + M / 2) / 2;          // halfway between the hole's edge and the square's edge
+  const M = sp.marker, inner = (sp.hole / 2 + M / 2) / 2, MK = markersOf(sp);          // halfway between the hole's edge and the square's edge
   let holeOK = false;
   for (let k = 0; k < 4; k++) {
-    const [mx, my] = MARKERS[k], sx = mx < SHEET.w / 2 ? 1 : -1, sy = my < SHEET.h / 2 ? 1 : -1;
+    const [mx, my] = MK[k], sx = mx < SHEET.w / 2 ? 1 : -1, sy = my < SHEET.h / 2 ? 1 : -1;
     const ink = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => at(mx + a * inner, my + b * inner));
     const paper = [[M / 2 + 3, 0], [0, M / 2 + 3], [M / 2 + 3, M / 2 + 3]].map(([a, b]) => at(mx + sx * a, my + sy * b));
     if (ink.includes(-1) || paper.includes(-1)) return false;
