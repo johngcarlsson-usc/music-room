@@ -1,0 +1,1021 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Sticker Song</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+<style>
+/* Layout: the big grid of the selected piece fills the screen (or the camera, while scanning),
+   the line-up of scanned pieces runs along a strip above the control dock.
+   Single theme on purpose: it matches the printed paper. */
+:root {
+  --paper: #ffffff;
+  --ink: #26303b;
+  --ink-soft: #66727f;
+  --accent: #e9548e;
+  --accent-dark: #c93a73;
+  --panel: #ffffff;
+  --edge: #e1e5ea;
+  --hover: #f1f4f7;
+  --focus: #3d7be0;
+  --strip: #f6f7f9;
+  --font-display: "Fredoka", "Baloo 2", "Comic Sans MS", system-ui, sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --top: calc(52px + env(safe-area-inset-top, 0px));
+  --dock: calc(86px + env(safe-area-inset-bottom, 0px));
+  --stripH: 122px;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+[hidden] { display: none !important; }
+body { background: var(--paper); color: var(--ink); font-family: var(--font-body); overflow: hidden; overscroll-behavior: none; -webkit-user-select: none; user-select: none; }
+header.top { position: fixed; top: 0; left: 0; right: 0; height: var(--top); padding-top: env(safe-area-inset-top, 0px); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: flex; align-items: center; justify-content: center; border-bottom: 1px solid var(--edge); }
+header.top h1 { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 20px; letter-spacing: .04em; }
+#stage { position: fixed; left: 0; right: 0; top: var(--top); bottom: calc(var(--dock) + var(--stripH)); touch-action: none; }
+#stage canvas { display: block; width: 100%; height: 100%; }
+#camwrap { position: absolute; inset: 0; background: #14171c; }
+#camwrap canvas { position: absolute; inset: 0; }
+.camstatus { position: absolute; left: 50%; top: 12px; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; pointer-events: none; max-width: calc(100% - 24px); }
+.camstatus .msg { font-family: var(--font-display); font-weight: 600; font-size: 19px; color: #fff; background: rgba(20,23,28,.82); padding: 8px 18px; border-radius: 999px; text-align: center; }
+.camstatus .msg.good { background: #1f9d55; }
+.camstatus .bar { width: 160px; height: 8px; border-radius: 99px; background: rgba(255,255,255,.25); overflow: hidden; }
+.camstatus .bar i { display: block; height: 100%; width: 0; background: #ffd23f; }
+.cambtns { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; }
+.cambtns button { font-family: var(--font-display); font-weight: 600; font-size: 17px; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; background: #fff; color: var(--ink); }
+.cambtns button.primary { background: var(--accent); color: #fff; }
+
+/* the line-up */
+.strip { position: fixed; left: 0; right: 0; bottom: var(--dock); height: var(--stripH); background: var(--strip); border-top: 1px solid var(--edge); display: flex; align-items: center; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); scrollbar-width: thin; }
+.card { flex: none; position: relative; width: 150px; height: 98px; border-radius: 14px; background: #fff; border: 2px solid var(--edge); display: grid; grid-template-rows: 34px 1fr; overflow: hidden; cursor: grab; touch-action: pan-x; }
+.card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.card.sel { border-color: var(--ink); }
+.card.playing { box-shadow: 0 0 0 3px var(--accent); border-color: var(--accent); }
+.card .nm { display: flex; align-items: center; padding-left: 28px; border-bottom: 1px solid #eef0f3; overflow: hidden; }
+.card .nm img { height: 32px; width: auto; max-width: none; display: block; pointer-events: none; }
+.card .nm span { font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink-soft); }
+.card .num { position: absolute; top: 5px; left: 5px; min-width: 22px; height: 22px; border-radius: 11px; background: var(--ink); color: #fff; font-family: var(--font-display); font-weight: 600; font-size: 13px; display: grid; place-items: center; padding: 0 5px; }
+.card canvas { width: 100%; height: 100%; display: block; pointer-events: none; }
+.card .x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 13px; border: 0; background: rgba(38,48,59,.85); color: #fff; font-size: 17px; line-height: 1; cursor: pointer; display: none; }
+.card.sel .x { display: block; }
+.card .prog { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); width: 0; }
+.card.ghost { position: fixed; z-index: 30; pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,.25); transform: rotate(-2deg); }
+.slot { flex: none; width: 150px; height: 98px; border-radius: 14px; border: 2px dashed var(--accent); background: #fff0f6; }
+.addcard { flex: none; width: 120px; height: 98px; border-radius: 14px; border: 2px dashed #c6ccd4; background: #fff; display: grid; place-items: center; text-align: center; font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink-soft); cursor: pointer; padding: 6px; }
+.addcard:hover { background: var(--hover); }
+.addcard svg { width: 26px; height: 26px; fill: currentColor; display: block; margin: 0 auto 2px; }
+
+/* dock */
+.dock { position: fixed; left: 0; right: 0; bottom: 0; height: var(--dock); padding-bottom: env(safe-area-inset-bottom, 0px); padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); border-top: 1px solid var(--edge); background: var(--panel); display: flex; align-items: center; gap: 10px; overflow-x: auto; }
+.dock .grow { flex: 1; }
+.dock button { font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink); border: 1px solid var(--edge); background: #fff; border-radius: 999px; min-width: 46px; height: 46px; padding: 0 14px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; cursor: pointer; touch-action: manipulation; flex: none; }
+.dock button:hover { background: var(--hover); }
+.dock button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dock .play { width: 60px; height: 60px; min-width: 60px; padding: 0; border: 0; background: var(--accent); color: #fff; }
+.dock .play:hover { background: var(--accent-dark); }
+.dock svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
+.dock .play svg { width: 30px; height: 30px; }
+.dock .tempo { display: flex; align-items: center; gap: 8px; font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink-soft); flex: none; }
+.dock .tempo input { width: 110px; accent-color: var(--accent); }
+.dock .tempo span { font-variant-numeric: tabular-nums; color: var(--accent); min-width: 3ch; }
+.dock .small { display: block; font-size: 11px; color: var(--ink-soft); font-family: var(--font-body); font-weight: 400; line-height: 1; }
+.dock button[aria-pressed="true"] .small { color: #fff; }
+.dock .stack { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; line-height: 1.1; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
+/* dialogs */
+.modal-back { position: fixed; inset: 0; z-index: 20; background: rgba(38,48,59,.35); display: flex; align-items: center; justify-content: center; padding-block: 16px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.modal { background: #fff; border-radius: 20px; padding: 22px; max-width: 540px; width: 100%; max-height: 100%; overflow-y: auto; box-shadow: 0 12px 40px rgba(0,0,0,.2); }
+.modal.wide { max-width: 860px; }
+.modal h2 { margin: 0 0 14px; font-family: var(--font-display); font-size: 24px; font-weight: 600; }
+.modal h3 { font-family: var(--font-display); font-weight: 600; font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--ink-soft); margin: 18px 0 6px; }
+.modal p { margin: 0 0 12px; color: var(--ink-soft); line-height: 1.5; }
+.field { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #f0f2f5; }
+.field label { font-size: 15px; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.field label i { width: 22px; height: 22px; border-radius: 50%; flex: none; border: 1px solid rgba(0,0,0,.15); }
+.field select { font: inherit; font-size: 15px; padding: 7px 9px; border-radius: 8px; border: 1px solid var(--edge); background: #fff; color: var(--ink); max-width: 220px; }
+.field input[type=checkbox] { width: 22px; height: 22px; accent-color: var(--accent); }
+.modal .row { display: flex; gap: 12px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
+.modal .row button { font-family: var(--font-display); font-weight: 600; font-size: 17px; border-radius: 14px; padding: 11px 22px; border: 2px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+.modal .row button.primary { background: var(--ink); color: #fff; }
+.sheet-prev { border: 1px solid var(--edge); border-radius: 10px; padding: 10px; background: #fff; margin-bottom: 8px; }
+.sheet-prev svg { width: 100%; height: auto; display: block; }
+.toast { position: fixed; z-index: 25; left: 50%; transform: translateX(-50%); top: calc(64px + env(safe-area-inset-top, 0px)); font-family: var(--font-display); font-weight: 600; font-size: 16px; background: var(--ink); color: #fff; padding: 8px 16px; border-radius: 999px; pointer-events: none; opacity: 0; transition: opacity .25s; max-width: calc(100% - 32px); text-align: center; }
+.toast.show { opacity: 1; }
+video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+#print-area { display: none; }
+@media (max-width: 760px) { .dock .label, .dock .small { display: none; } .dock .tempo input { width: 70px; } .dock button { padding: 0 10px; } }
+@media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
+@page { size: landscape; margin: 8mm; }
+@media print {
+  body { overflow: visible; background: #fff; }
+  body > *:not(#print-area) { display: none !important; }
+  #print-area { display: flex !important; justify-content: center; }
+  #print-area svg { width: 260mm; height: 185mm; }
+}
+</style>
+</head>
+<body>
+<header class="top"><h1>STICKER SONG</h1></header>
+<div id="stage">
+  <canvas id="canvas"></canvas>
+  <div id="camwrap" hidden>
+    <canvas id="camview"></canvas>
+    <div class="camstatus"><div class="msg" id="cam-msg" role="status" aria-live="polite">Starting the camera…</div><div class="bar" id="cam-bar" hidden><i id="cam-fill"></i></div></div>
+    <div class="cambtns"><button id="cam-grab" title="Add the sheet now (Enter)">Add it now</button><button class="primary" id="cam-done">Done scanning</button></div>
+  </div>
+</div>
+<div class="strip" id="strip" role="list" aria-label="Line-up of pieces"></div>
+
+<div class="dock" role="toolbar" aria-label="Controls">
+  <button class="play" id="btn-play" aria-label="Play" title="Play (Space)"><svg viewBox="0 0 24 24" id="play-icon"><path d="M8 5v14l11-7z"/></svg></button>
+  <button id="btn-repeat" title="What Play does"><span class="stack"><span id="repeat-name">Whole line-up</span><span class="small">Repeat</span></span></button>
+  <div class="tempo"><label for="tempo">Tempo</label><input type="range" id="tempo" min="50" max="180" step="1"><span id="tempo-val">100</span></div>
+  <div class="grow"></div>
+  <button id="btn-scan" aria-pressed="false" title="Scan sheets with the camera (S)"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg><span class="label">Scan</span></button>
+  <button id="btn-print" title="Print the sticker sheet"><svg viewBox="0 0 24 24"><path d="M6 2h12v5H6zM4 8h16a2 2 0 0 1 2 2v6h-4v4H6v-4H2v-6a2 2 0 0 1 2-2zm4 7v3h8v-3z"/></svg><span class="label">Print sheets</span></button>
+  <button id="btn-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0 1 20.48 16l2.37-.78A10.5 10.5 0 0 0 12.5 8z"/></svg><span class="label">Undo</span></button>
+  <button id="btn-settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L14.9 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.9h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13zM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg><span class="label">Settings</span></button>
+  <button id="btn-clear" title="Remove every piece"><span>Clear</span></button>
+  <button id="btn-full" title="Full screen (F)" aria-label="Full screen"><svg viewBox="0 0 24 24" id="full-icon"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+</div>
+
+<div class="modal-back" id="settings" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+    <h2 id="settings-title">Settings</h2>
+    <div id="settings-body"></div>
+    <div class="row"><button class="primary" id="settings-done">Done</button></div>
+  </div>
+</div>
+<div class="modal-back" id="printer" hidden>
+  <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="print-title">
+    <h2 id="print-title">Print the sticker sheet</h2>
+    <p>Print one for each student on plain white paper, in colour or black and white. Each student puts at most one sticker in a square and writes their name on the line. The key at the top shows what each colour plays now. Change it in Settings before you print if you like.</p>
+    <div class="sheet-prev" id="sheet-prev"></div>
+    <p>When you scan, hold the sheet by the middle of its edges so your fingers stay off the four black corner squares.</p>
+    <div class="row"><button id="print-close">Close</button><button class="primary" id="print-go">Print</button></div>
+  </div>
+</div>
+<div class="modal-back" id="confirm" hidden>
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
+    <h2 id="confirm-title">Remove every piece?</h2>
+    <p>The whole line-up goes away. You can still press Undo afterwards.</p>
+    <div class="row"><button id="confirm-no">Keep them</button><button class="primary" id="confirm-yes">Remove all</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<video id="cam" playsinline muted></video>
+<div id="print-area" aria-hidden="true"></div>
+
+<script>
+/* =====================================================================
+   STICKER SONG: each student puts neon dot stickers on a printed grid,
+   the teacher holds the sheets up to the webcam, and the pieces line up
+   into one class song. Built on Class Song Maker's sounds.
+
+   Places to edit:
+     STICKERS     the sticker colours and what they look like on screen
+     DEFAULTS     what each colour plays, drums, scale, tempo...
+     COLS, DRUM_ROWS, ROWS_MELODY   the shape of the grid
+     SHEET        the printed sheet, in millimetres (the scanner reads the same numbers)
+     VISION       how the camera tells colours apart
+   ===================================================================== */
+const INSTRUMENTS = {};
+function def(id, label, family, make) { INSTRUMENTS[id] = { label, family, make }; }
+let BUS = null;                                                    // every instrument plays into this
+const poly = (Voice, opts, vol) => { const s = new Tone.PolySynth(Voice, opts); s.maxPolyphony = 32; s.volume.value = vol; s.connect(BUS); return s; };
+const pool = (n, make) => { const v = Array.from({ length: n }, make); let i = 0; return () => v[i++ % n]; };
+const tr = (n, semis) => Tone.Frequency(n).transpose(semis).toNote();
+const hz = (n, semis = 0) => Tone.Frequency(n).transpose(semis).toFrequency();
+const hold = (d, min = .12) => Math.max(min, d);
+function sweeper(n, opts, vol, chain) {                          // mono voices whose pitch we can bend
+  return pool(n, () => { const s = new Tone.Synth(opts); s.volume.value = vol; if (chain) s.chain(...chain(), BUS); else s.connect(BUS); return s; });
+}
+function bend(s, t, pts, v, d) {                                 // pts: [[secondsAfterStart, Hz], ...]
+  s.triggerAttackRelease(pts[0][1], d, t, v);
+  for (let i = 1; i < pts.length; i++) s.frequency.exponentialRampToValueAtTime(pts[i][1], t + pts[i][0]);
+}
+
+// Keys
+def("piano", "Piano", "Pianos", () => { const s = poly(Tone.Synth, { oscillator: { type: "triangle" }, envelope: { attack: .002, decay: .5, sustain: .15, release: .5 } }, -6); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d), t, v); });
+def("organ", "Organ", "Pianos", () => { const s = poly(Tone.Synth, { oscillator: { type: "custom", partials: [1, .6, .4, .25, .15, .1] }, envelope: { attack: .02, decay: .1, sustain: .9, release: .15 } }, -16); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .2), t, v); });
+def("epiano", "Keyboard", "Pianos", () => { const s = poly(Tone.FMSynth, { harmonicity: 3, modulationIndex: 3.5, envelope: { attack: .002, decay: 1, sustain: .2, release: .8 }, modulationEnvelope: { attack: .002, decay: .4, sustain: 0 } }, -10); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .3), t, v); });
+// Mallets & bells
+def("marimba", "Wooden xylophone", "Bells and xylophones", () => { const s = poly(Tone.FMSynth, { harmonicity: 4, modulationIndex: 2, oscillator: { type: "sine" }, envelope: { attack: .001, decay: .5, sustain: 0, release: .5 }, modulationEnvelope: { attack: .001, decay: .1, sustain: 0 } }, -4); return (n, v, r, t) => s.triggerAttackRelease(n, .4, t, v); });
+def("xylophone", "Xylophone", "Bells and xylophones", () => { const s = poly(Tone.FMSynth, { harmonicity: 3.5, modulationIndex: 4, envelope: { attack: .001, decay: .25, sustain: 0, release: .25 }, modulationEnvelope: { attack: .001, decay: .05, sustain: 0 } }, -6); return (n, v, r, t) => s.triggerAttackRelease(tr(n, 12), .2, t, v); });
+def("kalimba", "Thumb piano", "Bells and xylophones", () => { const s = poly(Tone.FMSynth, { harmonicity: 8, modulationIndex: 1.5, envelope: { attack: .001, decay: .9, sustain: 0, release: .9 }, modulationEnvelope: { attack: .001, decay: .05, sustain: 0 } }, -4); return (n, v, r, t) => s.triggerAttackRelease(n, .6, t, v); });
+def("bells", "Bells", "Bells and xylophones", () => { const s = poly(Tone.FMSynth, { harmonicity: 3.01, modulationIndex: 14, envelope: { attack: .001, decay: 1.2, sustain: 0, release: 1.2 }, modulationEnvelope: { attack: .002, decay: .3, sustain: 0, release: .2 } }, -14); return (n, v, r, t) => s.triggerAttackRelease(tr(n, 12), 1, t, v); });
+def("glock", "Little bells", "Bells and xylophones", () => { const s = poly(Tone.FMSynth, { harmonicity: 7.1, modulationIndex: 6, envelope: { attack: .001, decay: .9, sustain: 0, release: .9 }, modulationEnvelope: { attack: .001, decay: .15, sustain: 0 } }, -14); return (n, v, r, t) => s.triggerAttackRelease(tr(n, 24), .6, t, v); });
+def("chime", "Wind chimes", "Bells and xylophones", () => { const s = poly(Tone.FMSynth, { harmonicity: 5.07, modulationIndex: 3, envelope: { attack: .001, decay: 2.2, sustain: 0, release: 2 } }, -16); return (n, v, r, t) => s.triggerAttackRelease(tr(n, 24), 1.5, t, v); });
+def("steeldrum", "Island drum", "Bells and xylophones", () => { const s = poly(Tone.FMSynth, { harmonicity: 2.5, modulationIndex: 5, envelope: { attack: .003, decay: .6, sustain: 0, release: .5 }, modulationEnvelope: { attack: .002, decay: .2, sustain: 0 } }, -8); return (n, v, r, t) => s.triggerAttackRelease(tr(n, 12), .5, t, v); });
+// Strings
+def("harp", "Harp", "Guitars and violins", () => { const s = poly(Tone.MonoSynth, { oscillator: { type: "triangle" }, filter: { type: "lowpass", Q: 1 }, envelope: { attack: .002, decay: 1.2, sustain: 0, release: 1 }, filterEnvelope: { attack: .002, decay: .4, sustain: .1, baseFrequency: 900, octaves: 3 } }, -4); return (n, v, r, t) => s.triggerAttackRelease(n, 1, t, v); });
+def("guitar", "Guitar", "Guitars and violins", () => { const s = poly(Tone.MonoSynth, { oscillator: { type: "sawtooth" }, filter: { type: "lowpass", Q: 2 }, envelope: { attack: .002, decay: .9, sustain: 0, release: .6 }, filterEnvelope: { attack: .002, decay: .25, sustain: .05, baseFrequency: 300, octaves: 3.5 } }, -10); return (n, v, r, t) => s.triggerAttackRelease(tr(n, -12), .8, t, v); });
+def("strings", "Violins", "Guitars and violins", () => { const s = poly(Tone.Synth, { oscillator: { type: "fatsawtooth", count: 3, spread: 18 }, envelope: { attack: .08, decay: .2, sustain: .8, release: .6 } }, -18); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .3), t, v); });
+def("pizzicato", "Plucky violin", "Guitars and violins", () => { const s = poly(Tone.Synth, { oscillator: { type: "fatsawtooth", count: 2, spread: 10 }, envelope: { attack: .002, decay: .18, sustain: 0, release: .15 } }, -12); return (n, v, r, t) => s.triggerAttackRelease(n, .15, t, v); });
+// Voices
+def("ooh", "Singing (ooh)", "Singing", () => { const f = new Tone.Filter(900, "bandpass", -12); const vib = new Tone.Vibrato(5, .12); vib.chain(f, BUS); const s = new Tone.PolySynth(Tone.FMSynth, { harmonicity: 1, modulationIndex: 1.2, envelope: { attack: .06, decay: .2, sustain: .6, release: .5 } }); s.volume.value = 4; s.connect(vib); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .35), t, v); });
+def("choir", "Singing group (laa)", "Singing", () => { const f = new Tone.Filter(1400, "lowpass"); f.connect(BUS); const s = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "fatsawtooth", count: 3, spread: 25 }, envelope: { attack: .12, decay: .3, sustain: .7, release: .8 } }); s.volume.value = -12; s.connect(f); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .45), t, v); });
+def("bebop", "Silly singing", "Singing", () => { const f = new Tone.Filter(1800, "lowpass"); f.connect(BUS); const s = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "square" }, envelope: { attack: .005, decay: .12, sustain: .2, release: .1 } }); s.volume.value = -14; s.connect(f); return (n, v, r, t) => s.triggerAttackRelease(n, .14, t, v); });
+def("robot", "Robot", "Singing", () => { const s = poly(Tone.FMSynth, { harmonicity: 3.5, modulationIndex: 20, modulation: { type: "square" }, envelope: { attack: .01, decay: .1, sustain: .5, release: .1 } }, -18); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .15), t, v); });
+// Winds
+def("flute", "Flute", "Horns and whistles", () => { const vib = new Tone.Vibrato(5.5, .08); vib.connect(BUS); const s = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "sine" }, envelope: { attack: .06, decay: .1, sustain: .8, release: .25 } }); s.volume.value = -6; s.connect(vib); return (n, v, r, t, d) => s.triggerAttackRelease(tr(n, 12), hold(d, .2), t, v); });
+def("clarinet", "Recorder", "Horns and whistles", () => { const f = new Tone.Filter(1300, "lowpass"); f.connect(BUS); const s = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "square" }, envelope: { attack: .03, decay: .1, sustain: .8, release: .15 } }); s.volume.value = -16; s.connect(f); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .2), t, v); });
+def("trumpet", "Trumpet", "Horns and whistles", () => { const s = poly(Tone.MonoSynth, { oscillator: { type: "sawtooth" }, envelope: { attack: .03, decay: .1, sustain: .7, release: .1 }, filterEnvelope: { attack: .03, decay: .2, sustain: .5, baseFrequency: 600, octaves: 3 } }, -16); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .18), t, v); });
+def("tuba", "Tuba", "Horns and whistles", () => { const s = poly(Tone.MonoSynth, { oscillator: { type: "sawtooth" }, filter: { type: "lowpass", Q: 1 }, envelope: { attack: .05, decay: .2, sustain: .7, release: .2 }, filterEnvelope: { attack: .05, decay: .2, sustain: .4, baseFrequency: 150, octaves: 2 } }, -8); return (n, v, r, t, d) => s.triggerAttackRelease(tr(n, -12), hold(d, .2), t, v); });
+def("whistle", "Whistle", "Horns and whistles", () => { const p = sweeper(4, { oscillator: { type: "sine" }, envelope: { attack: .02, decay: .1, sustain: .8, release: .1 } }, -8); return (n, v, r, t, d) => { const f = hz(n, 24); bend(p(), t, [[0, f * .88], [.08, f]], v, hold(d, .2)); }; });
+// Bass
+def("bass", "Low guitar", "Low sounds", () => { const s = poly(Tone.MonoSynth, { oscillator: { type: "sawtooth" }, filter: { Q: 2, type: "lowpass" }, envelope: { attack: .01, decay: .25, sustain: .4, release: .3 }, filterEnvelope: { attack: .01, decay: .2, sustain: .3, baseFrequency: 260, octaves: 2.6 } }, -6); return (n, v, r, t, d) => s.triggerAttackRelease(tr(n, -12), hold(d, .2), t, v); });
+def("synthbass", "Deep buzz", "Low sounds", () => { const s = poly(Tone.MonoSynth, { oscillator: { type: "square" }, filter: { Q: 4, type: "lowpass" }, envelope: { attack: .005, decay: .2, sustain: .3, release: .1 }, filterEnvelope: { attack: .005, decay: .15, sustain: .2, baseFrequency: 200, octaves: 3.5 } }, -12); return (n, v, r, t, d) => s.triggerAttackRelease(tr(n, -12), hold(d, .15), t, v); });
+// Synth & game
+def("chip", "Video game", "Space and games", () => { const s = poly(Tone.Synth, { oscillator: { type: "square" }, envelope: { attack: .001, decay: .1, sustain: .4, release: .05 } }, -20); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .1), t, v); });
+def("chip2", "Beeps", "Space and games", () => { const s = poly(Tone.Synth, { oscillator: { type: "pulse", width: .2 }, envelope: { attack: .001, decay: .08, sustain: .3, release: .05 } }, -20); return (n, v, r, t, d) => s.triggerAttackRelease(tr(n, 12), hold(d, .08), t, v); });
+def("pad", "Space sound", "Space and games", () => { const s = poly(Tone.Synth, { oscillator: { type: "fatsine", count: 3, spread: 30 }, envelope: { attack: .3, decay: .5, sustain: .8, release: 1.5 } }, -12); return (n, v, r, t, d) => s.triggerAttackRelease(n, hold(d, .5), t, v); });
+def("laser", "Laser", "Space and games", () => { const p = sweeper(6, { oscillator: { type: "sawtooth" }, envelope: { attack: .001, decay: .2, sustain: 0, release: .05 } }, -18); return (n, v, r, t) => { const f = hz(n, 12); bend(p(), t, [[0, f * 4], [.2, f / 2]], v, .2); }; });
+def("boing", "Boing", "Space and games", () => { const p = sweeper(6, { oscillator: { type: "sine" }, envelope: { attack: .005, decay: .3, sustain: 0, release: .05 } }, -4); return (n, v, r, t) => { const f = hz(n); bend(p(), t, [[0, f / 2], [.25, f * 2]], v, .3); }; });
+def("zap", "Zap", "Space and games", () => { const p = sweeper(4, { oscillator: { type: "square" }, envelope: { attack: .001, decay: .4, sustain: 0, release: .05 } }, -16); return (n, v, r, t) => { const f = hz(n, 24); bend(p(), t, [[0, f * 2], [.4, 40]], v, .4); }; });
+// Funny & animals
+def("meow", "Cat", "Animals", () => { const p = sweeper(4, { oscillator: { type: "sawtooth" }, envelope: { attack: .04, decay: .2, sustain: .6, release: .15 } }, -10, () => [new Tone.Filter({ type: "bandpass", frequency: 1300, Q: 2.5 })]); return (n, v, r, t) => { const f = hz(n, 12); bend(p(), t, [[0, f], [.18, f * 1.5], [.4, f * .85]], v, .4); }; });
+def("tweet", "Bird", "Animals", () => { const p = sweeper(6, { oscillator: { type: "sine" }, envelope: { attack: .002, decay: .05, sustain: .7, release: .02 } }, -8); return (n, v, r, t) => { const f = hz(n, 24); bend(p(), t, [[0, f], [.06, f * 1.6]], v, .07); bend(p(), t + .1, [[0, f * 1.1], [.06, f * 1.8]], v, .07); }; });
+def("quack", "Duck", "Animals", () => { const p = sweeper(4, { oscillator: { type: "sawtooth" }, envelope: { attack: .005, decay: .1, sustain: .5, release: .05 } }, -6, () => [new Tone.Filter({ type: "bandpass", frequency: 1100, Q: 6 })]); return (n, v, r, t) => { const f = hz(n); bend(p(), t, [[0, f], [.15, f * .7]], v, .16); }; });
+def("moo", "Cow", "Animals", () => { const p = sweeper(3, { oscillator: { type: "sawtooth" }, envelope: { attack: .12, decay: .2, sustain: .8, release: .3 } }, -4, () => [new Tone.Filter({ type: "lowpass", frequency: 650, Q: 3 })]); return (n, v, r, t) => { const f = hz(n, -12); bend(p(), t, [[0, f * 1.05], [.3, f * 1.12], [.8, f * .85]], v, .8); }; });
+def("ribbit", "Frog", "Animals", () => { const p = sweeper(4, { oscillator: { type: "square" }, envelope: { attack: .003, decay: .04, sustain: .6, release: .02 } }, -16, () => [new Tone.Filter({ type: "lowpass", frequency: 900 })]); return (n, v, r, t) => { const f = hz(n, -12); bend(p(), t, [[0, f], [.05, f * 1.3]], v, .06); bend(p(), t + .09, [[0, f * 1.1], [.06, f * 1.4]], v, .08); }; });
+// Drums (on a drum kit, the row picks which drum: bottom = kick ... top = cymbal)
+function kit(parts) { return () => { const ps = parts.map(m => m()); return (n, v, r, t) => ps[Math.min(ps.length - 1, Math.floor(r * ps.length))](n, v, t); }; }
+const KICK = () => { const s = new Tone.MembraneSynth({ octaves: 6, envelope: { decay: .4 } }); s.connect(BUS); return (n, v, t) => s.triggerAttackRelease("C1", .4, t, v); };
+const SNARE = () => { const s = new Tone.NoiseSynth({ noise: { type: "white" }, envelope: { attack: .001, decay: .18, sustain: 0 } }); s.volume.value = -10; s.connect(BUS); return (n, v, t) => s.triggerAttackRelease(.18, t, v); };
+const HAT = (decay = .06) => () => { const s = new Tone.MetalSynth({ envelope: { decay }, harmonicity: 5.1, resonance: 4000, octaves: 1.5 }); s.volume.value = -22; s.connect(BUS); return (n, v, t) => s.triggerAttackRelease("C6", decay, t, v); };
+const CLAP = () => { const f = new Tone.Filter(1400, "bandpass"); f.connect(BUS); const s = new Tone.NoiseSynth({ envelope: { attack: .001, decay: .09, sustain: 0 } }); s.volume.value = -6; s.connect(f); return (n, v, t) => { s.triggerAttackRelease(.02, t, v); s.triggerAttackRelease(.02, t + .015, v); s.triggerAttackRelease(.09, t + .03, v); }; };
+const KICK808 = () => { const s = new Tone.MembraneSynth({ pitchDecay: .08, octaves: 8, envelope: { decay: .9, sustain: 0 } }); s.connect(BUS); return (n, v, t) => s.triggerAttackRelease("A0", .8, t, v); };
+const COWBELL = () => { const f = new Tone.Filter(900, "bandpass"); f.connect(BUS); const s = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "square" }, envelope: { attack: .001, decay: .25, sustain: 0, release: .1 } }); s.volume.value = -20; s.connect(f); return (n, v, t) => s.triggerAttackRelease([545, 815], .2, t, v); };
+def("drums", "Drums", "Drums", kit([KICK, SNARE, HAT(.06), HAT(.3)])); INSTRUMENTS.drums.drumNames = ["Kick", "Snare", "Hi-hat", "Open hat"];
+def("kit808", "Dance drums", "Drums", kit([KICK808, CLAP, HAT(.05), COWBELL])); INSTRUMENTS.kit808.drumNames = ["Kick", "Clap", "Hi-hat", "Cowbell"];
+def("claps", "Clapping", "Drums", () => { const c = CLAP(); return (n, v, r, t) => c(n, v, t); });
+def("shaker", "Shaker", "Drums", () => { const f = new Tone.Filter(6000, "highpass"); f.connect(BUS); const s = new Tone.NoiseSynth({ envelope: { attack: .02, decay: .07, sustain: 0 } }); s.volume.value = -10; s.connect(f); return (n, v, r, t) => s.triggerAttackRelease(.08, t, v); });
+def("cowbell", "Cowbell", "Drums", () => { const c = COWBELL(); return (n, v, r, t) => c(n, v, t); });
+def("bongos", "Hand drums", "Drums", () => { const s = new Tone.MembraneSynth({ pitchDecay: .02, octaves: 1.5, envelope: { attack: .001, decay: .18, sustain: 0 } }); s.volume.value = -2; s.connect(BUS); return (n, v, r, t) => s.triggerAttackRelease(n, .15, t, v); });
+def("woodblock", "Wood knock", "Drums", () => { const s = new Tone.MembraneSynth({ pitchDecay: .008, octaves: 2, envelope: { attack: .001, decay: .12, sustain: 0 } }); s.volume.value = -4; s.connect(BUS); return (n, v, r, t) => s.triggerAttackRelease(tr(n, 12), .1, t, v); });
+def("timpani", "Big drum", "Drums", () => { const s = new Tone.MembraneSynth({ pitchDecay: .03, octaves: 1.2, envelope: { attack: .002, decay: 1.4, sustain: 0, release: 1 } }); s.connect(BUS); return (n, v, r, t) => s.triggerAttackRelease(tr(n, -12), 1.2, t, v); });
+// Big hits (good for X)
+def("crash", "Crash!", "Big noises", () => { const f = new Tone.Filter(3000, "highpass"); f.connect(BUS); const s = new Tone.NoiseSynth({ envelope: { attack: .001, decay: 1.6, sustain: 0 } }); s.volume.value = -12; s.connect(f); const m = new Tone.MetalSynth({ envelope: { decay: 1.4 }, harmonicity: 3.1, resonance: 3000 }); m.volume.value = -26; m.connect(BUS); return (n, v, r, t) => { s.triggerAttackRelease(1.6, t, v); m.triggerAttackRelease("C4", 1.4, t, v); }; });
+def("gong", "Gong", "Big noises", () => { const s = poly(Tone.FMSynth, { harmonicity: 1.41, modulationIndex: 12, envelope: { attack: .01, decay: 4, sustain: 0, release: 3 }, modulationEnvelope: { attack: .2, decay: 2, sustain: 0 } }, -10); return (n, v, r, t) => s.triggerAttackRelease(tr(n, -12), 3, t, v); });
+def("thunder", "Thunder", "Big noises", () => { const f = new Tone.Filter(380, "lowpass"); f.connect(BUS); const s = new Tone.NoiseSynth({ noise: { type: "brown" }, envelope: { attack: .06, decay: 2.6, sustain: 0 } }); s.volume.value = 6; s.connect(f); return (n, v, r, t) => s.triggerAttackRelease(2.6, t, v); });
+def("boom", "Boom!", "Big noises", () => { const k = new Tone.MembraneSynth({ pitchDecay: .2, octaves: 5, envelope: { decay: 1.6, sustain: 0 } }); k.connect(BUS); const f = new Tone.Filter(600, "lowpass"); f.connect(BUS); const s = new Tone.NoiseSynth({ noise: { type: "brown" }, envelope: { attack: .001, decay: .9, sustain: 0 } }); s.connect(f); return (n, v, r, t) => { k.triggerAttackRelease("C0", 1.5, t, v); s.triggerAttackRelease(.9, t, v); }; });
+def("airhorn", "Honk!", "Big noises", () => { const s = poly(Tone.Synth, { oscillator: { type: "sawtooth" }, envelope: { attack: .01, decay: .1, sustain: .9, release: .1 } }, -22); return (n, v, r, t) => s.triggerAttackRelease([n, tr(n, 4), tr(n, 7)], .55, t, v); });
+def("tada", "Ta-da!", "Big noises", () => { const s = poly(Tone.MonoSynth, { oscillator: { type: "sawtooth" }, envelope: { attack: .01, decay: .2, sustain: .6, release: .3 }, filterEnvelope: { attack: .01, decay: .2, sustain: .5, baseFrequency: 900, octaves: 2 } }, -18); return (n, v, r, t) => { [0, 4, 7, 12].forEach((iv, k) => s.triggerAttackRelease(tr(n, iv), k === 3 ? .7 : .1, t + k * .07, v)); }; });
+def("silence", "Quiet", "Other", () => () => {});
+
+/* Drum kits: one sound maker per drum row key. Each returns play(time, velocity). */
+const DRUM_KITS = {
+  electronic: { label: "Electronic", make: () => ({
+    boom:  (() => { const k = KICK808(); return (t, v) => k("", v, t); })(),
+    clap:  (() => { const c = CLAP(); return (t, v) => c("", v, t); })(),
+    knock: (() => { const s = new Tone.MembraneSynth({ pitchDecay: .008, octaves: 2, envelope: { attack: .001, decay: .12, sustain: 0 } }); s.volume.value = -4; s.connect(BUS); return (t, v) => s.triggerAttackRelease("A5", .1, t, v); })(),
+    bop:   (() => { const s = new Tone.MembraneSynth({ pitchDecay: .02, octaves: 1.5, envelope: { attack: .001, decay: .18, sustain: 0 } }); s.volume.value = -2; s.connect(BUS); return (t, v) => s.triggerAttackRelease("E4", .15, t, v); })(),
+  }) },
+  kit: { label: "Drum set", make: () => ({
+    boom:  (() => { const k = KICK(); return (t, v) => k("", v, t); })(),
+    clap:  (() => { const s = SNARE(); return (t, v) => s("", v, t); })(),
+    knock: (() => { const s = new Tone.MembraneSynth({ pitchDecay: .006, octaves: 2.5, envelope: { attack: .001, decay: .09, sustain: 0 } }); s.volume.value = -6; s.connect(BUS); return (t, v) => s.triggerAttackRelease("D6", .08, t, v); })(),
+    bop:   (() => { const s = new Tone.MembraneSynth({ pitchDecay: .03, octaves: 1.2, envelope: { attack: .001, decay: .3, sustain: 0 } }); s.volume.value = -2; s.connect(BUS); return (t, v) => s.triggerAttackRelease("A3", .25, t, v); })(),
+  }) },
+  hands: { label: "Hand drums", make: () => ({
+    boom:  (() => { const s = new Tone.MembraneSynth({ pitchDecay: .05, octaves: 3, envelope: { attack: .001, decay: .5, sustain: 0 } }); s.connect(BUS); return (t, v) => s.triggerAttackRelease("C2", .4, t, v); })(),
+    clap:  (() => { const c = CLAP(); return (t, v) => c("", v, t); })(),
+    knock: (() => { const s = new Tone.MembraneSynth({ pitchDecay: .008, octaves: 2, envelope: { attack: .001, decay: .12, sustain: 0 } }); s.volume.value = -4; s.connect(BUS); return (t, v) => s.triggerAttackRelease("F5", .1, t, v); })(),
+    bop:   (() => { const s = new Tone.MembraneSynth({ pitchDecay: .02, octaves: 1.5, envelope: { attack: .001, decay: .2, sustain: 0 } }); s.volume.value = -2; s.connect(BUS); return (t, v) => s.triggerAttackRelease("G4", .15, t, v); })(),
+  }) },
+};
+
+const KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+const PITCH_COLORS = ["#e8312f", "#ef6a3a", "#f78b1f", "#f6b31b", "#efc000", "#7cc142", "#3fae6e", "#1aa39a", "#3f86c6", "#6a4c9c", "#a04da0", "#e74b9a"];
+const SCALES = {
+  pentatonic: { label: "Pentatonic (can't sound wrong)", steps: [0, 2, 4, 7, 9] },
+  major:      { label: "Major", steps: [0, 2, 4, 5, 7] },
+  minor:      { label: "Minor", steps: [0, 2, 3, 5, 7] },
+};
+
+/* The grid: 8 squares across (one bar), 5 melody rows, then the drum rows. */
+const COLS = 8, ROWS_MELODY = 5;
+const DRUM_ROWS = [                     // top to bottom, below the melody rows
+  { key: "clap", label: "Clap", shape: "triangle" },
+  { key: "boom", label: "Boom", shape: "circle" },
+];
+const NROWS = ROWS_MELODY + DRUM_ROWS.length, NCELLS = NROWS * COLS;
+
+/* Sticker colours: the letter is how a sticker is stored. "print" is the swatch in the paper's colour key. */
+const STICKERS = {
+  y: { label: "Yellow", fill: "#f2e01f", edge: "#c9b400", print: "#f5e52a" },
+  p: { label: "Pink",   fill: "#f6648c", edge: "#d23f68", print: "#f6648c" },
+  g: { label: "Green",  fill: "#55c43c", edge: "#35962a", print: "#55c43c" },
+};
+const STICKER_ORDER = ["y", "p", "g"];
+
+const DEFAULTS = {
+  y: "marimba", p: "ooh", g: "bass",          // what each colour plays (ids from INSTRUMENTS)
+  kit: "electronic", scale: "pentatonic", key: "C", octave: 4,
+  tempo: 100, split: 2,                       // split 2: each square is half a beat
+  repeat: "all",                              // all | once | one
+  mirror: true, autoAdd: true, playOnScan: true, camera: "",
+};
+
+/* The printed sheet, in millimetres. It fits Letter and A4 in landscape.
+   The scanner finds the four black corner squares and reads every square from these numbers. */
+const SHEET = {
+  w: 260, h: 185, marker: 15, hole: 6,        // corner squares; the top-left one has a hole so we know which way is up
+  gridX: 46, gridY: 20, cellW: 24, cellH: 23, drumGap: 4,
+  labelX: 18, labelW: 25,
+  name: { x: 84, y: 1, w: 96, h: 15 },        // the name line, photographed for the line-up
+};
+const MARKERS = [[SHEET.marker / 2, SHEET.marker / 2], [SHEET.w - SHEET.marker / 2, SHEET.marker / 2], [SHEET.w - SHEET.marker / 2, SHEET.h - SHEET.marker / 2], [SHEET.marker / 2, SHEET.h - SHEET.marker / 2]];
+const rowTop = r => SHEET.gridY + r * SHEET.cellH + (r >= ROWS_MELODY ? SHEET.drumGap : 0);
+const cellCentre = (c, r) => [SHEET.gridX + (c + .5) * SHEET.cellW, rowTop(r) + SHEET.cellH / 2];
+
+/* How the camera tells colours apart (after correcting for the colour of the paper). */
+const VISION = {
+  dark: .62,          // a pixel is "black ink" when it is this much darker than its surroundings
+  minSat: .22,        // less colourful than this is paper, pencil or shadow
+  pinkFrom: 285, yellowFrom: 35, greenFrom: 80, greenTo: 175,   // hue boundaries, degrees
+  vote: .4,           // share of a square's samples that must agree on a colour
+  stable: 4,          // identical readings in a row before a sheet is added
+  every: 110,         // ms between readings
+};
+
+/* =====================================================================
+   STATE
+   ===================================================================== */
+function load(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
+function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } }
+const S = Object.assign({}, DEFAULTS, load("stickersong-settings", {}));
+STICKER_ORDER.forEach(k => { if (!INSTRUMENTS[S[k]]) S[k] = DEFAULTS[k]; });
+if (!DRUM_KITS[S.kit]) S.kit = DEFAULTS.kit;
+if (!SCALES[S.scale]) S.scale = DEFAULTS.scale;
+const saveSettings = () => save("stickersong-settings", S);
+
+const validCells = s => typeof s === "string" && s.length === NCELLS && /^[.ypg]+$/.test(s);
+let pieces = (load("stickersong-pieces", []) || []).filter(p => p && validCells(p.cells));
+let nextId = pieces.reduce((m, p) => Math.max(m, p.id || 0), 0) + 1;
+pieces.forEach(p => { if (!p.id) p.id = nextId++; });
+let selId = pieces.length ? pieces[0].id : null;
+const history = [];
+const $ = id => document.getElementById(id);
+const sel = () => pieces.find(p => p.id === selId) || null;
+const idx = id => pieces.findIndex(p => p.id === id);
+function persist() { if (!save("stickersong-pieces", pieces)) toast("This browser would not save the line-up."); }
+function snapshot() { history.push(JSON.stringify({ pieces, selId })); if (history.length > 40) history.shift(); }
+function undo() {
+  const h = history.pop(); if (!h) { toast("Nothing to undo"); return; }
+  const o = JSON.parse(h); pieces = o.pieces; selId = o.selId; if (!sel()) selId = pieces.length ? pieces[0].id : null;
+  persist(); renderStrip();
+}
+
+/* =====================================================================
+   SOUND (same instruments and drums as Class Song Maker)
+   ===================================================================== */
+let FX = null;
+function buildAudio() {
+  if (FX) return;
+  const limiter = new Tone.Limiter(-1).toDestination();
+  const master = new Tone.Volume(0).connect(limiter);
+  BUS = new Tone.Gain(1).connect(master);
+  const rev = new Tone.Reverb({ decay: 2, wet: 1 }); rev.connect(master);
+  const send = new Tone.Gain(.15).connect(rev); BUS.connect(send);
+  FX = { master };
+}
+function ensureAudio() {
+  if (typeof Tone === "undefined") { toast("The sound library didn't load. Check the internet connection and reload."); return Promise.resolve(false); }
+  try { buildAudio(); } catch (e) { console.warn(e); return Promise.resolve(false); }
+  if (Tone.context.state === "running") return Promise.resolve(true);
+  try { Tone.context.resume(); } catch (e) {}
+  return new Promise(res => { const t0 = performance.now(); (function w() { if (Tone.context.state === "running") res(true); else if (performance.now() - t0 > 1500) res(false); else setTimeout(w, 30); })(); });
+}
+["pointerup", "click", "keydown", "touchend"].forEach(ev => document.addEventListener(ev, () => { if (typeof Tone !== "undefined" && Tone.context.state !== "running") { try { buildAudio(); Tone.context.resume(); } catch (e) {} } }, true));
+const instCache = {}, kitCache = {};
+function inst(id) { if (!instCache[id]) { try { instCache[id] = INSTRUMENTS[id].make(); } catch (e) { console.warn(e); instCache[id] = () => {}; } } return instCache[id]; }
+function drumKit(id) { if (!kitCache[id]) { try { kitCache[id] = DRUM_KITS[id].make(); } catch (e) { console.warn(e); kitCache[id] = {}; } } return kitCache[id]; }
+const stepSeconds = () => 60 / S.tempo / S.split;
+function rowMidi(r) { const steps = SCALES[S.scale].steps; return 12 * (S.octave + 1) + KEYS.indexOf(S.key) + steps[ROWS_MELODY - 1 - r]; }
+const noteName = m => KEYS[m % 12] + (Math.floor(m / 12) - 1);
+function playCell(piece, r, c, time) {
+  const ch = piece.cells[r * COLS + c]; if (ch === ".") return;
+  try {
+    if (r < ROWS_MELODY) inst(S[ch])(noteName(rowMidi(r)), .75, .5, time, stepSeconds() * .95);
+    else { const f = drumKit(S.kit)[DRUM_ROWS[r - ROWS_MELODY].key]; if (f) f(time, .9); }
+  } catch (e) {}
+}
+function playColumn(piece, c, time) { for (let r = 0; r < NROWS; r++) playCell(piece, r, c, time); }
+function previewPiece(piece) {
+  ensureAudio().then(ok => { if (!ok || state.playing) return; const t0 = Tone.now() + .05; for (let c = 0; c < COLS; c++) playColumn(piece, c, t0 + c * stepSeconds()); });
+}
+function chime() { ensureAudio().then(ok => { if (!ok) return; const t = Tone.now() + .02; try { inst("glock")("E5", .5, .5, t, .2); inst("glock")("A5", .5, .5, t + .09, .2); } catch (e) {} }); }
+
+/* ---------- playing the line-up ---------- */
+const state = { playing: false, step: 0, piece: null, col: -1, bumps: {}, scanning: false };
+function applyTransport() {
+  if (typeof Tone === "undefined" || !FX) return;
+  const T = Tone.Transport; T.cancel(0); T.bpm.value = S.tempo; T.loop = false;
+  const stepTicks = Math.round(Tone.Time("4n").toTicks() / S.split);
+  T.scheduleRepeat(time => {
+    const n = pieces.length; if (!n) return;
+    let pi, c;
+    if (S.repeat === "one") { pi = Math.max(0, idx(selId)); c = state.step % COLS; }
+    else {
+      const total = n * COLS;
+      if (S.repeat === "once" && state.step >= total) { Tone.Draw.schedule(() => setPlaying(false), time); return; }
+      const st = state.step % total; pi = Math.floor(st / COLS); c = st % COLS;
+    }
+    state.step++;
+    const piece = pieces[pi]; playColumn(piece, c, time);
+    Tone.Draw.schedule(() => {
+      state.piece = piece.id; state.col = c;
+      if (!state.scanning && selId !== piece.id && S.repeat !== "one") { selId = piece.id; markStrip(true); }
+      const now = performance.now(); for (let r = 0; r < NROWS; r++) if (piece.cells[r * COLS + c] !== ".") state.bumps[r * COLS + c] = now;
+      markStrip(false);
+    }, time);
+  }, stepTicks + "i", 0);
+}
+function setPlaying(on) {
+  state.playing = on;
+  if (FX) { Tone.Transport.stop(); if (on) { applyTransport(); state.step = S.repeat === "one" ? 0 : Math.max(0, idx(selId)) * COLS; Tone.Transport.position = 0; Tone.Transport.start("+0.05"); } }
+  if (!on) { state.piece = null; state.col = -1; }
+  $("play-icon").innerHTML = on ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
+  $("btn-play").setAttribute("aria-label", on ? "Stop" : "Play");
+  markStrip(false);
+}
+
+/* =====================================================================
+   THE PRINTED SHEET
+   ===================================================================== */
+function sheetSVG() {
+  const o = [], M = SHEET.marker, Wd = SHEET.w, Ht = SHEET.h, F = "Fredoka, 'Trebuchet MS', Arial, sans-serif";
+  const t = (x, y, size, text, extra = "") => `<text x="${x}" y="${y}" font-size="${size}" font-family="${F}" ${extra}>${text}</text>`;
+  // corner squares (top-left has a hole)
+  const ho = (M - SHEET.hole) / 2;
+  o.push(`<path fill="#000" fill-rule="evenodd" d="M0 0h${M}v${M}h-${M}z M${ho} ${ho}v${SHEET.hole}h${SHEET.hole}v-${SHEET.hole}z"/>`);
+  [[Wd - M, 0], [Wd - M, Ht - M], [0, Ht - M]].forEach(([x, y]) => o.push(`<rect x="${x}" y="${y}" width="${M}" height="${M}" fill="#000"/>`));
+  // title, name line, colour key
+  o.push(t(20, 10.5, 7.5, "Sticker Song", 'font-weight="600" fill="#26303b"'));
+  const N = SHEET.name;
+  o.push(t(N.x, 12, 4.4, "Name", 'fill="#26303b"'), `<line x1="${N.x + 13}" y1="12.8" x2="${N.x + N.w - 2}" y2="12.8" stroke="#26303b" stroke-width=".35"/>`);
+  STICKER_ORDER.forEach((k, i) => {
+    const y = 4 + i * 4.6;
+    o.push(`<circle cx="188" cy="${y}" r="1.9" fill="${STICKERS[k].print}" stroke="#555" stroke-width=".2"/>`);
+    o.push(t(191.5, y + 1.25, 3.3, `${STICKERS[k].label}: ${esc(INSTRUMENTS[S[k]].label)}`, 'fill="#26303b"'));
+  });
+  // beat shading and column numbers
+  const gx = SHEET.gridX, cw = SHEET.cellW, ch = SHEET.cellH, gy = SHEET.gridY;
+  for (let c = 0; c < COLS; c++) {
+    o.push(t(gx + (c + .5) * cw, 18.4, 3.2, c + 1, 'fill="#8a95a0" text-anchor="middle"'));
+    if (Math.floor(c / S.split) % 2) [[0, ROWS_MELODY], [ROWS_MELODY, NROWS]].forEach(([a, b]) => o.push(`<rect x="${gx + c * cw}" y="${rowTop(a)}" width="${cw}" height="${(b - a) * ch}" fill="#f1f3f5"/>`));
+  }
+  // squares and sticker guides
+  [[0, ROWS_MELODY], [ROWS_MELODY, NROWS]].forEach(([a, b]) => {
+    for (let r = a; r <= b; r++) { const y = r < b ? rowTop(r) : rowTop(b - 1) + ch; o.push(`<line x1="${gx}" y1="${y}" x2="${gx + COLS * cw}" y2="${y}" stroke="#9aa5b1" stroke-width=".3"/>`); }
+    for (let c = 0; c <= COLS; c++) { const x = gx + c * cw; o.push(`<line x1="${x}" y1="${rowTop(a)}" x2="${x}" y2="${rowTop(b - 1) + ch}" stroke="${c % S.split ? "#9aa5b1" : "#5d6875"}" stroke-width="${c % S.split ? .3 : .6}"/>`); }
+  });
+  for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) { const [x, y] = cellCentre(c, r); o.push(`<circle cx="${x}" cy="${y}" r="9.5" fill="none" stroke="#cfd6dd" stroke-width=".3" stroke-dasharray="1.2 1.2"/>`); }
+  // row labels: pale fills only, so nothing there looks like a black corner square
+  for (let r = 0; r < NROWS; r++) {
+    const y = rowTop(r) + 1.5, h = ch - 3, x = SHEET.labelX, w = SHEET.labelW;
+    if (r < ROWS_MELODY) {
+      const m = rowMidi(r), col = PITCH_COLORS[m % 12];
+      o.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="${col}" fill-opacity=".18" stroke="${col}" stroke-width=".5"/>`);
+      o.push(t(x + w / 2, y + h / 2 + 2.6, 7.5, KEYS[m % 12].replace("#", "♯"), `font-weight="600" fill="${col}" text-anchor="middle"`));
+    } else {
+      const d = DRUM_ROWS[r - ROWS_MELODY];
+      o.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="3" fill="#e3f2fd" stroke="#16a8f0" stroke-width=".5"/>`);
+      o.push(t(x + w / 2, y + h / 2 + 1.8, 5.2, d.label, 'font-weight="600" fill="#0d47a1" text-anchor="middle"'));
+    }
+  }
+  o.push(t(SHEET.labelX + SHEET.labelW / 2, rowTop(0) - 1.6, 2.8, "Notes", 'fill="#8a95a0" text-anchor="middle"'));
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wd} ${Ht}" width="${Wd}mm" height="${Ht}mm">${o.join("")}</svg>`;
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
+
+/* =====================================================================
+   READING A SHEET FROM A CAMERA FRAME
+   1. find dark, square-ish blobs; 2. pick the four that sit like the sheet's corner squares;
+   3. the one with a hole is top-left; 4. map millimetres on the sheet to pixels (a homography);
+   5. look at the middle of every square and decide yellow, pink, green or empty.
+   ===================================================================== */
+function homography(src, dst) {
+  const A = [];
+  for (let i = 0; i < 4; i++) {
+    const [x, y] = src[i], [u, v] = dst[i];
+    A.push([x, y, 1, 0, 0, 0, -u * x, -u * y, u]);
+    A.push([0, 0, 0, x, y, 1, -v * x, -v * y, v]);
+  }
+  for (let col = 0; col < 8; col++) {
+    let piv = col; for (let r = col + 1; r < 8; r++) if (Math.abs(A[r][col]) > Math.abs(A[piv][col])) piv = r;
+    if (Math.abs(A[piv][col]) < 1e-12) return null;
+    [A[col], A[piv]] = [A[piv], A[col]];
+    for (let r = 0; r < 8; r++) { if (r === col) continue; const f = A[r][col] / A[col][col]; for (let k = col; k < 9; k++) A[r][k] -= f * A[col][k]; }
+  }
+  return A.map((row, i) => row[8] / row[i]).concat([1]);
+}
+const project = (H, x, y) => { const w = H[6] * x + H[7] * y + 1; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; };
+
+function analyse(img) {
+  const w = img.width, h = img.height, d = img.data, n = w * h;
+  const gray = new Uint8Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) gray[i] = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
+  const W1 = w + 1, I = new Uint32Array(W1 * (h + 1));
+  for (let y = 0; y < h; y++) { let row = 0; for (let x = 0; x < w; x++) { row += gray[y * w + x]; I[(y + 1) * W1 + x + 1] = I[y * W1 + x + 1] + row; } }
+  const R = Math.max(10, Math.round(Math.min(w, h) / 6));
+  const mean = (x, y) => { const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1); return (I[y1 * W1 + x1] - I[y0 * W1 + x1] - I[y1 * W1 + x0] + I[y0 * W1 + x0]) / ((x1 - x0) * (y1 - y0)); };
+  const mark = new Uint8Array(n);                       // 1 = dark, 2 = dark and already counted
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, g = gray[i]; if (g < 170 && g < mean(x, y) * VISION.dark) mark[i] = 1; }
+  // connected blobs
+  const stack = new Int32Array(n), cands = [];
+  const minA = Math.max(16, n * .00005), maxA = n * .02;
+  for (let s = 0; s < n; s++) {
+    if (mark[s] !== 1) continue;
+    let sp = 0; stack[sp++] = s; mark[s] = 2;
+    let cnt = 0, sx = 0, sy = 0, minx = w, maxx = 0, miny = h, maxy = 0;
+    while (sp) {
+      const p = stack[--sp], x = p % w, y = (p - x) / w;
+      cnt++; sx += x; sy += y; if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      if (x > 0 && mark[p - 1] === 1) { mark[p - 1] = 2; stack[sp++] = p - 1; }
+      if (x < w - 1 && mark[p + 1] === 1) { mark[p + 1] = 2; stack[sp++] = p + 1; }
+      if (y > 0 && mark[p - w] === 1) { mark[p - w] = 2; stack[sp++] = p - w; }
+      if (y < h - 1 && mark[p + w] === 1) { mark[p + w] = 2; stack[sp++] = p + w; }
+    }
+    const bw = maxx - minx + 1, bh = maxy - miny + 1;
+    if (cnt < minA || cnt > maxA || bw < 4 || bh < 4 || Math.max(bw, bh) / Math.min(bw, bh) > 2.3 || cnt / (bw * bh) < .42) continue;
+    const cx = sx / cnt, cy = sy / cnt, ci = Math.round(cy) * w + Math.round(cx);
+    cands.push({ cnt, cx, cy, hollow: mark[ci] === 0 && gray[ci] > mean(Math.round(cx), Math.round(cy)) * .8 });
+  }
+  if (cands.length < 4) return null;
+  cands.sort((a, b) => b.cnt - a.cnt); cands.length = Math.min(cands.length, 16);
+  // the four that sit like the sheet's corners
+  const expect = ((SHEET.w - SHEET.marker) * (SHEET.h - SHEET.marker)) / (SHEET.marker * SHEET.marker - SHEET.hole * SHEET.hole / 4);
+  const aspect0 = (SHEET.w - SHEET.marker) / (SHEET.h - SHEET.marker), m = cands.length, dist = (a, b) => Math.hypot(a.cx - b.cx, a.cy - b.cy);
+  let best = null;
+  for (let a = 0; a < m; a++) for (let b = a + 1; b < m; b++) for (let c = b + 1; c < m; c++) for (let e = c + 1; e < m; e++) {
+    const q = [cands[a], cands[b], cands[c], cands[e]];
+    const cnts = q.map(o => o.cnt), spread = Math.max(...cnts) / Math.min(...cnts); if (spread > 3.5) continue;
+    const holes = q.filter(o => o.hollow).length; if (holes > 1) continue;
+    const mx = (q[0].cx + q[1].cx + q[2].cx + q[3].cx) / 4, my = (q[0].cy + q[1].cy + q[2].cy + q[3].cy) / 4;
+    q.sort((u, v) => Math.atan2(u.cy - my, u.cx - mx) - Math.atan2(v.cy - my, v.cx - mx));
+    let convex = true, area = 0;
+    for (let i = 0; i < 4; i++) {
+      const p0 = q[i], p1 = q[(i + 1) % 4], p2 = q[(i + 2) % 4];
+      if ((p1.cx - p0.cx) * (p2.cy - p1.cy) - (p1.cy - p0.cy) * (p2.cx - p1.cx) <= 0) convex = false;
+      area += p0.cx * p1.cy - p1.cx * p0.cy;
+    }
+    if (!convex) continue;
+    const ratio = Math.abs(area) / 2 / (cnts.reduce((s, v) => s + v, 0) / 4);
+    if (ratio < expect / 3 || ratio > expect * 3) continue;
+    const s01 = dist(q[0], q[1]), s12 = dist(q[1], q[2]), s23 = dist(q[2], q[3]), s30 = dist(q[3], q[0]);
+    if (Math.min(s01, s23) / Math.max(s01, s23) < .55 || Math.min(s12, s30) / Math.max(s12, s30) < .55) continue;
+    let asp = (s01 + s23) / (s12 + s30); if (asp < 1) asp = 1 / asp;
+    if (asp < 1.05 || asp > 2.4) continue;
+    const score = Math.abs(Math.log(ratio / expect)) + 1.5 * Math.abs(Math.log(asp / aspect0)) + .3 * Math.log(spread) + (holes ? 0 : .6);
+    if (!best || score < best.score) best = { q, score, holes };
+  }
+  if (!best) return null;
+  // which corner is top-left: the hollow one, or else the long edge nearest the top of the picture
+  // Try the hollow corner as top-left first, then the other turns. A turn is accepted only if, mapped back
+  // onto the picture, all four corner squares are dark with paper beside them and the top-left one has its hole.
+  const q = best.q, hi = q.findIndex(o => o.hollow);
+  const starts = hi >= 0 ? [hi, (hi + 1) % 4, (hi + 2) % 4, (hi + 3) % 4] : [0, 1, 2, 3];
+  for (const start of starts) {
+    const ordered = [0, 1, 2, 3].map(i => q[(start + i) % 4]);
+    const H = homography(MARKERS, ordered.map(o => [o.cx, o.cy])); if (!H || !checkMarkers(gray, w, h, H)) continue;
+    const cells = readCells(img, H); if (!cells) return null;
+    return { H, quad: ordered.map(o => [o.cx, o.cy]), cells, sure: start === hi };
+  }
+  return null;
+}
+function checkMarkers(gray, w, h, H) {
+  const at = (x, y) => { const [u, v] = project(H, x, y), X = Math.round(u), Y = Math.round(v); return X < 0 || Y < 0 || X >= w || Y >= h ? -1 : gray[Y * w + X]; };
+  const M = SHEET.marker, inner = (SHEET.hole / 2 + M / 2) / 2;          // halfway between the hole's edge and the square's edge
+  let holeOK = false;
+  for (let k = 0; k < 4; k++) {
+    const [mx, my] = MARKERS[k], sx = mx < SHEET.w / 2 ? 1 : -1, sy = my < SHEET.h / 2 ? 1 : -1;
+    const ink = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => at(mx + a * inner, my + b * inner));
+    const paper = [[M / 2 + 3, 0], [0, M / 2 + 3], [M / 2 + 3, M / 2 + 3]].map(([a, b]) => at(mx + sx * a, my + sy * b));
+    if (ink.includes(-1) || paper.includes(-1)) return false;
+    const dark = Math.max(...ink), light = Math.min(...paper);
+    if (dark > light * .6) return false;
+    if (k === 0) { const c = at(mx, my); holeOK = c > dark + (light - dark) * .35; }
+  }
+  return holeOK;
+}
+
+function classify(r, g, b, white) {
+  const R = Math.min(1.4, r / white[0]), G = Math.min(1.4, g / white[1]), B = Math.min(1.4, b / white[2]);
+  const mx = Math.max(R, G, B), mn = Math.min(R, G, B);
+  if (mx < .25 || (mx - mn) / mx < VISION.minSat) return ".";
+  let hue;
+  if (mx === R) hue = 60 * (((G - B) / (mx - mn)) % 6); else if (mx === G) hue = 60 * ((B - R) / (mx - mn) + 2); else hue = 60 * ((R - G) / (mx - mn) + 4);
+  if (hue < 0) hue += 360;
+  if (hue >= VISION.pinkFrom || hue < VISION.yellowFrom) return "p";
+  if (hue < VISION.greenFrom) return "y";
+  if (hue < VISION.greenTo) return "g";
+  return ".";
+}
+function readCells(img, H) {
+  const w = img.width, h = img.height, d = img.data;
+  const px = (x, y) => { const [u, v] = project(H, x, y), X = Math.round(u), Y = Math.round(v); if (X < 0 || Y < 0 || X >= w || Y >= h) return null; const j = (Y * w + X) * 4; return [d[j], d[j + 1], d[j + 2]]; };
+  const offs = []; for (let dx = -5; dx <= 5; dx += 2.5) for (let dy = -5; dy <= 5; dy += 2.5) if (dx * dx + dy * dy <= 31) offs.push([dx, dy]);
+  const ix = SHEET.cellW / 2 - 2.3, iy = SHEET.cellH / 2 - 2.3;
+  let out = "";
+  for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) {
+    const [cx, cy] = cellCentre(c, r);
+    // the paper's own colour, from the corners of this square (the brightest two, in case a sticker covers one)
+    const corners = [[-ix, -iy], [ix, -iy], [ix, iy], [-ix, iy]].map(([a, b]) => px(cx + a, cy + b));
+    if (corners.some(v => !v)) return null;
+    corners.sort((a, b) => (b[0] + b[1] + b[2]) - (a[0] + a[1] + a[2]));
+    const white = [0, 1, 2].map(k => Math.max(25, (corners[0][k] + corners[1][k]) / 2));
+    const votes = { y: 0, p: 0, g: 0, ".": 0 };
+    for (const [a, b] of offs) { const v = px(cx + a, cy + b); if (!v) return null; votes[classify(v[0], v[1], v[2], white)]++; }
+    const top = STICKER_ORDER.reduce((k, j) => votes[j] > votes[k] ? j : k, "y");
+    out += votes[top] >= offs.length * VISION.vote ? top : ".";
+  }
+  return out;
+}
+/* A straightened photo of the name line, for the line-up cards */
+function nameStrip(img, H) {
+  const N = SHEET.name, ppm = 3, cw = Math.round(N.w * ppm), chh = Math.round(N.h * ppm);
+  const c = document.createElement("canvas"); c.width = cw; c.height = chh;
+  const g = c.getContext("2d"), out = g.createImageData(cw, chh), w = img.width, h = img.height, d = img.data;
+  for (let y = 0; y < chh; y++) for (let x = 0; x < cw; x++) {
+    const [u, v] = project(H, N.x + x / ppm, N.y + y / ppm), X = Math.min(w - 1, Math.max(0, Math.round(u))), Y = Math.min(h - 1, Math.max(0, Math.round(v)));
+    const j = (Y * w + X) * 4, k = (y * cw + x) * 4;
+    out.data[k] = d[j]; out.data[k + 1] = d[j + 1]; out.data[k + 2] = d[j + 2]; out.data[k + 3] = 255;
+  }
+  g.putImageData(out, 0, 0);
+  return c.toDataURL("image/jpeg", .72);
+}
+
+/* =====================================================================
+   SCANNING WITH THE CAMERA
+   ===================================================================== */
+const video = $("cam"), acv = document.createElement("canvas"), actx = acv.getContext("2d", { willReadFrequently: true });
+const camview = $("camview"), cctx = camview.getContext("2d");
+const scan = { stream: null, res: null, img: null, k: 1, last: "", same: 0, armed: true, lostSince: 0, lastRead: 0, lastAdded: null, flash: 0 };
+async function startScan() {
+  if (state.scanning) return;
+  state.scanning = true; $("camwrap").hidden = false; $("btn-scan").setAttribute("aria-pressed", "true");
+  camMsg("Starting the camera…"); ensureAudio();
+  try {
+    const video_ = { width: { ideal: 1280 }, height: { ideal: 720 } };
+    if (S.camera) video_.deviceId = { exact: S.camera };
+    scan.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: video_ }).catch(e => { if (S.camera && e.name === "OverconstrainedError") { S.camera = ""; saveSettings(); return navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1280 }, height: { ideal: 720 } } }); } throw e; });
+    if (!state.scanning) { stopTracks(); return; }
+    video.srcObject = scan.stream; await video.play();
+    Object.assign(scan, { res: null, last: "", same: 0, armed: true, lostSince: 0 });
+    camMsg("Hold a sheet up to the camera");
+  } catch (e) { camMsg(cameraMessage(e)); }
+}
+function stopTracks() { if (scan.stream) scan.stream.getTracks().forEach(t => t.stop()); scan.stream = null; video.srcObject = null; }
+function stopScan() { state.scanning = false; stopTracks(); $("camwrap").hidden = true; $("btn-scan").setAttribute("aria-pressed", "false"); renderStrip(); }
+function cameraMessage(e) {
+  if (!navigator.mediaDevices) return "This page can't use the camera here. Open it from the class website address.";
+  if (e.name === "NotAllowedError") return "The camera is blocked. Click the camera icon in the address bar, choose Allow, then press Scan again.";
+  if (e.name === "NotFoundError") return "No camera was found. Plug in a webcam, then press Scan again.";
+  if (e.name === "NotReadableError") return "Another app is using the camera. Close Zoom or Teams, then press Scan again.";
+  return "The camera did not start: " + e.message;
+}
+function camMsg(text, good) { const m = $("cam-msg"); if (m.textContent !== text) m.textContent = text; m.classList.toggle("good", !!good); }
+const diffCells = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
+function scanTick(now) {
+  if (!state.scanning || !scan.stream || video.readyState < 2 || now - scan.lastRead < VISION.every) return;
+  scan.lastRead = now;
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
+  const k = Math.min(1, 800 / vw), aw = Math.round(vw * k), ah = Math.round(vh * k);
+  if (acv.width !== aw || acv.height !== ah) { acv.width = aw; acv.height = ah; }
+  actx.drawImage(video, 0, 0, aw, ah);
+  const img = actx.getImageData(0, 0, aw, ah);
+  let res = null; try { res = analyse(img); } catch (e) { console.warn(e); }
+  scan.k = k;
+  if (!res) {
+    scan.res = null; scan.same = 0; $("cam-bar").hidden = true;
+    if (!scan.lostSince) scan.lostSince = now;
+    if (now - scan.lostSince > 600) { scan.armed = true; if (now - scan.flash > 1600) camMsg("Hold a sheet up to the camera"); }
+    return;
+  }
+  scan.lostSince = 0; scan.res = res; scan.img = img;
+  if (res.cells === scan.last) scan.same++; else { scan.last = res.cells; scan.same = 1; }
+  if (!scan.armed && scan.lastAdded && diffCells(res.cells, scan.lastAdded) >= 3 && scan.same >= VISION.stable + 4) scan.armed = true;
+  const count = res.cells.replace(/\./g, "").length;
+  if (!scan.armed) { if (now - scan.flash > 1600) camMsg("Got it. Next sheet!", true); $("cam-bar").hidden = true; return; }
+  if (!count) { camMsg("I see the sheet but no stickers yet"); $("cam-bar").hidden = true; return; }
+  if (!S.autoAdd) { camMsg(`I see ${count} sticker${count > 1 ? "s" : ""}. Press Add it now.`); return; }
+  camMsg("Hold still…"); $("cam-bar").hidden = false; $("cam-fill").style.width = Math.min(100, scan.same / VISION.stable * 100) + "%";
+  if (scan.same >= VISION.stable) addScanned();
+}
+function addScanned() {
+  const res = scan.res; if (!res) { toast("Hold a sheet up so the camera can see all four black corners"); return; }
+  snapshot();
+  const p = { id: nextId++, cells: res.cells, name: null };
+  try { p.name = nameStrip(scan.img, res.H); } catch (e) {}
+  pieces.push(p); selId = p.id; persist(); renderStrip(true);
+  scan.armed = false; scan.lastAdded = res.cells; scan.flash = performance.now(); $("cam-bar").hidden = true;
+  camMsg(`Piece ${pieces.length} added. Next sheet!`, true);
+  if (S.playOnScan && !state.playing) previewPiece(p); else chime();
+}
+function drawCam(now) {
+  const r = camview.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
+  if (camview.width !== Math.round(r.width * dpr) || camview.height !== Math.round(r.height * dpr)) { camview.width = Math.round(r.width * dpr); camview.height = Math.round(r.height * dpr); }
+  const Wc = r.width, Hc = r.height, g = cctx;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = "#14171c"; g.fillRect(0, 0, Wc, Hc);
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !scan.stream) return;
+  const s = Math.min(Wc / vw, Hc / vh), ox = (Wc - vw * s) / 2, oy = (Hc - vh * s) / 2;
+  if (S.mirror) { g.translate(Wc, 0); g.scale(-1, 1); }
+  g.drawImage(video, ox, oy, vw * s, vh * s);
+  const res = scan.res;
+  if (res) {
+    const P = (x, y) => { const [u, v] = project(res.H, x, y); return [ox + u / scan.k * s, oy + v / scan.k * s]; };
+    const fresh = now - scan.flash < 900, okc = !scan.armed ? "#2ecc71" : "#ffd23f";
+    g.lineWidth = fresh ? 8 : 4; g.strokeStyle = okc; g.beginPath();
+    [[0, 0], [SHEET.w, 0], [SHEET.w, SHEET.h], [0, SHEET.h]].forEach(([x, y], i) => { const [u, v] = P(x, y); i ? g.lineTo(u, v) : g.moveTo(u, v); }); g.closePath(); g.stroke();
+    const [a] = P(0, 0), [b] = P(SHEET.cellW, 0), rad = Math.max(3, Math.abs(b - a) * .28);
+    for (let rr = 0; rr < NROWS; rr++) for (let c = 0; c < COLS; c++) {
+      const ch = res.cells[rr * COLS + c], [u, v] = P(...cellCentre(c, rr));
+      g.beginPath(); g.arc(u, v, ch === "." ? 3 : rad, 0, 7);
+      if (ch === ".") { g.fillStyle = "rgba(255,255,255,.7)"; g.fill(); }
+      else { g.fillStyle = STICKERS[ch].fill; g.fill(); g.lineWidth = 3; g.strokeStyle = "#fff"; g.stroke(); }
+    }
+  }
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+/* =====================================================================
+   THE BIG GRID (the selected piece; tap a square to fix it)
+   ===================================================================== */
+const canvas = $("canvas"), ctx = canvas.getContext("2d");
+let W = 0, H = 0, DPR = 1, G = {};
+const imgCache = {};
+function nameImg(p) { if (!p.name) return null; if (!imgCache[p.id] || imgCache[p.id].src !== p.name) { const im = new Image(); im.src = p.name; imgCache[p.id] = im; } return imgCache[p.id].complete ? imgCache[p.id] : null; }
+function layout() {
+  const r = canvas.getBoundingClientRect();
+  DPR = Math.min(window.devicePixelRatio || 1, 2.5); W = r.width; H = r.height;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  const head = 62, pad = 12, gap = 10, labelW = W < 560 ? 54 : 84;
+  const rowH = Math.max(10, (H - head - pad - gap) / NROWS);
+  const colW = Math.min((W - pad * 2 - labelW) / COLS, rowH * 2.2), gw = colW * COLS + labelW;
+  const x0 = Math.max(pad, (W - gw) / 2) + labelW;
+  G = { head, gap, labelW, x0, x1: x0 + colW * COLS, colW, rowH, y0: head };
+}
+window.addEventListener("resize", layout);
+const rowY = r => G.y0 + r * G.rowH + (r >= ROWS_MELODY ? G.gap : 0);
+function shape(kind, x, y, r) {
+  ctx.beginPath();
+  if (kind === "circle") ctx.arc(x, y, r, 0, 7);
+  else if (kind === "triangle") { ctx.moveTo(x, y - r * 1.1); ctx.lineTo(x + r * 1.1, y + r * .8); ctx.lineTo(x - r * 1.1, y + r * .8); ctx.closePath(); }
+  else ctx.rect(x - r * .85, y - r * .85, r * 1.7, r * 1.7);
+  ctx.fill();
+}
+function drawGrid(now) {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, W, H);
+  const p = sel();
+  ctx.textBaseline = "middle";
+  if (!p) {
+    ctx.fillStyle = "#26303b"; ctx.textAlign = "center"; ctx.font = "600 26px Fredoka, system-ui, sans-serif";
+    ctx.fillText("No pieces yet", W / 2, H / 2 - 40);
+    ctx.fillStyle = "#66727f"; ctx.font = "17px system-ui, sans-serif";
+    ctx.fillText("Press Print sheets for the paper. Then press Scan", W / 2, H / 2);
+    ctx.fillText("and hold each finished sheet up to the camera.", W / 2, H / 2 + 26);
+    return;
+  }
+  // heading: number and the student's name, photographed from the sheet
+  const i = idx(p.id), im = nameImg(p);
+  ctx.textAlign = "left"; ctx.fillStyle = "#26303b"; ctx.font = "600 22px Fredoka, system-ui, sans-serif";
+  const label = `Piece ${i + 1} of ${pieces.length}`, lx = G.x0 - G.labelW;
+  ctx.fillText(label, lx, G.head / 2);
+  if (im) { const ih = 44, iw = im.width * ih / im.height, x = lx + ctx.measureText(label).width + 18; ctx.drawImage(im, x, G.head / 2 - ih / 2, iw, ih); ctx.strokeStyle = "#e1e5ea"; ctx.lineWidth = 1; ctx.strokeRect(x + .5, G.head / 2 - ih / 2 + .5, iw - 1, ih - 1); }
+  // beat shading, playhead
+  const playingHere = state.playing && state.piece === p.id;
+  for (let c = 0; c < COLS; c++) if (Math.floor(c / S.split) % 2) { ctx.fillStyle = "#f3f4f7"; ctx.fillRect(G.x0 + c * G.colW, rowY(0), G.colW, G.rowH * ROWS_MELODY); ctx.fillRect(G.x0 + c * G.colW, rowY(ROWS_MELODY), G.colW, G.rowH * DRUM_ROWS.length); }
+  if (playingHere && state.col >= 0) { ctx.fillStyle = "rgba(233,84,142,.14)"; ctx.fillRect(G.x0 + state.col * G.colW, rowY(0), G.colW, rowY(NROWS - 1) + G.rowH - rowY(0)); }
+  // lines
+  ctx.lineWidth = 1;
+  [[0, ROWS_MELODY], [ROWS_MELODY, NROWS]].forEach(([a, b]) => {
+    for (let r = a; r <= b; r++) { const y = Math.round(r < b ? rowY(r) : rowY(b - 1) + G.rowH) + .5; ctx.strokeStyle = "#dfe6ee"; ctx.beginPath(); ctx.moveTo(G.x0, y); ctx.lineTo(G.x1, y); ctx.stroke(); }
+    for (let c = 0; c <= COLS; c++) { const x = Math.round(G.x0 + c * G.colW) + .5; ctx.strokeStyle = c % S.split ? "#e3e8ee" : "#b9c7d6"; ctx.lineWidth = c % S.split ? 1 : 2; ctx.beginPath(); ctx.moveTo(x, rowY(a)); ctx.lineTo(x, rowY(b - 1) + G.rowH); ctx.stroke(); }
+  });
+  // stickers
+  const rad = Math.min(G.colW, G.rowH) * .38;
+  for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) {
+    const ch = p.cells[r * COLS + c], x = G.x0 + (c + .5) * G.colW, y = rowY(r) + G.rowH / 2;
+    if (ch === ".") { ctx.setLineDash([3, 4]); ctx.strokeStyle = "#d5dbe2"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.stroke(); ctx.setLineDash([]); continue; }
+    const t = playingHere ? now - (state.bumps[r * COLS + c] || -1e9) : 1e9, b = t < 220 ? Math.sin(t / 220 * Math.PI) : 0;
+    ctx.fillStyle = STICKERS[ch].fill; ctx.beginPath(); ctx.arc(x, y, rad * (1 + .18 * b), 0, 7); ctx.fill();
+    ctx.strokeStyle = STICKERS[ch].edge; ctx.lineWidth = 2; ctx.stroke();
+  }
+  // row labels
+  const pad = 6, small = G.labelW < 70;
+  for (let r = 0; r < NROWS; r++) {
+    const y = rowY(r), lx0 = G.x0 - G.labelW;
+    if (r < ROWS_MELODY) {
+      const m = rowMidi(r);
+      ctx.fillStyle = PITCH_COLORS[m % 12]; ctx.beginPath(); ctx.roundRect(lx0 + pad, y + 3, G.labelW - pad * 2, G.rowH - 6, 8); ctx.fill();
+      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = `600 ${small ? 15 : 19}px Fredoka, system-ui, sans-serif`; ctx.fillText(KEYS[m % 12], lx0 + G.labelW / 2, y + G.rowH / 2 + 1);
+    } else {
+      const d = DRUM_ROWS[r - ROWS_MELODY];
+      ctx.fillStyle = "#e3f2fd"; ctx.beginPath(); ctx.roundRect(lx0 + pad, y + 3, G.labelW - pad * 2, G.rowH - 6, 8); ctx.fill();
+      ctx.fillStyle = "#16a8f0"; shape(d.shape, lx0 + pad + 13, y + G.rowH / 2, 6);
+      ctx.fillStyle = "#0d47a1"; ctx.textAlign = "left"; ctx.font = `600 ${small ? 12 : 15}px Fredoka, system-ui, sans-serif`; ctx.fillText(d.label, lx0 + pad + 24, y + G.rowH / 2 + 1);
+    }
+  }
+}
+function cellAt(x, y) {
+  if (x < G.x0 || x >= G.x1) return null;
+  const c = Math.floor((x - G.x0) / G.colW);
+  for (let r = 0; r < NROWS; r++) if (y >= rowY(r) && y < rowY(r) + G.rowH) return { r, c };
+  return null;
+}
+canvas.addEventListener("pointerdown", e => {
+  if (!e.isPrimary || (e.pointerType === "mouse" && e.button !== 0)) return;
+  const p = sel(); if (!p) return;
+  const rc = canvas.getBoundingClientRect(), cell = cellAt(e.clientX - rc.left, e.clientY - rc.top); if (!cell) return;
+  e.preventDefault(); snapshot();
+  const i = cell.r * COLS + cell.c, order = [".", ...STICKER_ORDER], next = order[(order.indexOf(p.cells[i]) + 1) % order.length];
+  p.cells = p.cells.slice(0, i) + next + p.cells.slice(i + 1); persist(); drawMini(p);
+  if (next !== ".") ensureAudio().then(ok => ok && playCell(p, cell.r, cell.c, Tone.now() + .02));
+});
+
+/* =====================================================================
+   THE LINE-UP STRIP (tap to pick, drag to move)
+   ===================================================================== */
+const strip = $("strip");
+function drawMini(p) {
+  const cv = strip.querySelector(`.card[data-id="${p.id}"] canvas`); if (!cv) return;
+  const r = cv.getBoundingClientRect(), dpr = 2; if (!r.width) return;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
+  const g = cv.getContext("2d"); g.scale(dpr, dpr);
+  const pw = 8, ph = 5, cw = (r.width - pw * 2) / COLS, chh = (r.height - ph * 2 - 3) / NROWS, rad = Math.min(cw, chh) * .42;
+  for (let rr = 0; rr < NROWS; rr++) for (let c = 0; c < COLS; c++) {
+    const ch = p.cells[rr * COLS + c], x = pw + (c + .5) * cw, y = ph + (rr + .5) * chh + (rr >= ROWS_MELODY ? 3 : 0);
+    g.beginPath(); g.arc(x, y, ch === "." ? 1.1 : rad, 0, 7); g.fillStyle = ch === "." ? "#cfd6dd" : STICKERS[ch].fill; g.fill();
+  }
+}
+function renderStrip(scrollToSel) {
+  strip.innerHTML = "";
+  pieces.forEach((p, i) => {
+    const c = document.createElement("div"); c.className = "card"; c.dataset.id = p.id; c.setAttribute("role", "listitem"); c.tabIndex = 0;
+    c.setAttribute("aria-label", `Piece ${i + 1}`);
+    c.innerHTML = `<span class="num">${i + 1}</span><div class="nm">${p.name ? `<img alt="" src="${p.name}">` : `<span>Piece ${i + 1}</span>`}</div><canvas></canvas><button class="x" title="Remove this piece" aria-label="Remove piece ${i + 1}">×</button><i class="prog"></i>`;
+    strip.append(c);
+  });
+  const add = (html, title, fn) => { const b = document.createElement("button"); b.className = "addcard"; b.innerHTML = html; b.title = title; b.onclick = fn; strip.append(b); };
+  add('<span><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>Scan sheets</span>', "Scan sheets with the camera", () => startScan());
+  add('<span><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Empty piece</span>', "Add an empty piece to fill in by tapping", () => { snapshot(); const p = { id: nextId++, cells: ".".repeat(NCELLS), name: null }; pieces.splice(Math.max(-1, idx(selId)) + 1, 0, p); selId = p.id; persist(); if (state.scanning) stopScan(); renderStrip(true); });
+  pieces.forEach(drawMini);
+  markStrip(scrollToSel);
+}
+function markStrip(scroll) {
+  strip.querySelectorAll(".card").forEach(c => {
+    const id = +c.dataset.id;
+    c.classList.toggle("sel", id === selId);
+    c.classList.toggle("playing", state.playing && id === state.piece);
+    c.querySelector(".prog").style.width = state.playing && id === state.piece ? ((state.col + 1) / COLS * 100) + "%" : "0";
+    if (scroll && id === selId) c.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+  });
+}
+let drag = null;
+strip.addEventListener("pointerdown", e => {
+  const card = e.target.closest(".card"); if (!card || e.button > 0) return;
+  if (e.target.closest(".x")) { removePiece(+card.dataset.id); return; }
+  drag = { card, id: +card.dataset.id, x0: e.clientX, y0: e.clientY, pid: e.pointerId, on: false };
+});
+window.addEventListener("pointermove", e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  if (!drag.on) {
+    if (Math.abs(e.clientX - drag.x0) < 8 && Math.abs(e.clientY - drag.y0) < 8) return;
+    if (e.pointerType === "touch" && Math.abs(e.clientY - drag.y0) < Math.abs(e.clientX - drag.x0)) { drag = null; return; }   // a sideways swipe scrolls the strip
+    const r = drag.card.getBoundingClientRect();
+    drag.on = true; drag.dx = drag.x0 - r.left; drag.dy = drag.y0 - r.top;
+    drag.slot = document.createElement("div"); drag.slot.className = "slot"; drag.card.before(drag.slot);
+    drag.card.classList.add("ghost"); drag.card.style.width = r.width + "px"; document.body.append(drag.card);
+    try { strip.setPointerCapture(e.pointerId); } catch (er) {}
+  }
+  drag.card.style.left = (e.clientX - drag.dx) + "px"; drag.card.style.top = (e.clientY - drag.dy) + "px";
+  const cards = [...strip.querySelectorAll(".card")];
+  const before = cards.find(c => { const r = c.getBoundingClientRect(); return e.clientX < r.left + r.width / 2; });
+  if (before) before.before(drag.slot); else (cards.length ? cards[cards.length - 1].after(drag.slot) : strip.prepend(drag.slot));
+  const sr = strip.getBoundingClientRect();
+  if (e.clientX < sr.left + 50) strip.scrollLeft -= 14; else if (e.clientX > sr.right - 50) strip.scrollLeft += 14;
+});
+function endDrag(e) {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const d = drag; drag = null;
+  if (!d.on) { selId = d.id; if (state.scanning) stopScan(); markStrip(false); if (!state.playing) previewPiece(sel()); return; }
+  const to = [...strip.children].filter(c => c.classList.contains("card") || c === d.slot).indexOf(d.slot);
+  const from = idx(d.id);
+  d.card.remove(); d.slot.remove();
+  if (to !== from && to >= 0) { snapshot(); const [p] = pieces.splice(from, 1); pieces.splice(to, 0, p); persist(); }
+  selId = d.id; renderStrip();
+}
+window.addEventListener("pointerup", endDrag); window.addEventListener("pointercancel", endDrag);
+strip.addEventListener("keydown", e => {
+  const card = e.target.closest(".card"); if (!card) return;
+  const id = +card.dataset.id, i = idx(id);
+  if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); selId = id; markStrip(false); previewPiece(sel()); }
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.altKey) {
+    e.preventDefault(); const j = i + (e.key === "ArrowLeft" ? -1 : 1); if (j < 0 || j >= pieces.length) return;
+    snapshot(); [pieces[i], pieces[j]] = [pieces[j], pieces[i]]; persist(); selId = id; renderStrip(); strip.querySelector(`.card[data-id="${id}"]`).focus();
+  }
+  if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removePiece(id); }
+});
+function removePiece(id) {
+  const i = idx(id); if (i < 0) return;
+  snapshot(); pieces.splice(i, 1);
+  if (selId === id) selId = pieces.length ? pieces[Math.min(i, pieces.length - 1)].id : null;
+  persist(); renderStrip(); toast("Piece removed. Undo brings it back.");
+}
+
+/* =====================================================================
+   CONTROLS
+   ===================================================================== */
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("show"), 2200); }
+const REPEATS = { all: "Whole line-up", once: "Line-up once", one: "This piece" };
+function renderDock() { $("repeat-name").textContent = REPEATS[S.repeat]; $("tempo").value = S.tempo; $("tempo-val").textContent = S.tempo; }
+$("btn-play").onclick = () => {
+  if (state.playing) { setPlaying(false); return; }
+  if (!pieces.length) { toast("Scan some sheets first"); return; }
+  ensureAudio().then(ok => { if (ok) setPlaying(true); else toast("Sound is blocked. Tap the page once, then press play again."); });
+};
+$("btn-repeat").onclick = () => { const ks = Object.keys(REPEATS); S.repeat = ks[(ks.indexOf(S.repeat) + 1) % ks.length]; saveSettings(); renderDock(); if (state.playing) setPlaying(true); };
+$("tempo").oninput = () => { S.tempo = +$("tempo").value; $("tempo-val").textContent = S.tempo; if (FX) Tone.Transport.bpm.value = S.tempo; saveSettings(); };
+$("btn-scan").onclick = () => state.scanning ? stopScan() : startScan();
+$("cam-done").onclick = stopScan;
+$("cam-grab").onclick = addScanned;
+$("btn-undo").onclick = undo;
+$("btn-clear").onclick = () => { if (!pieces.length) { toast("The line-up is already empty"); return; } $("confirm").hidden = false; $("confirm-no").focus(); };
+$("confirm-no").onclick = () => { $("confirm").hidden = true; };
+$("confirm-yes").onclick = () => { snapshot(); pieces = []; selId = null; persist(); setPlaying(false); renderStrip(); $("confirm").hidden = true; };
+$("btn-print").onclick = () => { $("sheet-prev").innerHTML = sheetSVG(); $("printer").hidden = false; $("print-go").focus(); };
+$("print-close").onclick = () => { $("printer").hidden = true; };
+$("print-go").onclick = () => { $("print-area").innerHTML = sheetSVG(); const go = () => window.print(); document.fonts && document.fonts.ready ? document.fonts.ready.then(go) : go(); };
+window.addEventListener("afterprint", () => { $("print-area").innerHTML = ""; });
+["confirm", "settings", "printer"].forEach(id => $(id).addEventListener("click", e => { if (e.target === $(id)) $(id).hidden = true; }));
+$("settings-done").onclick = () => { $("settings").hidden = true; };
+$("btn-settings").onclick = () => { buildSettings(); $("settings").hidden = false; };
+if (!document.fullscreenEnabled) $("btn-full").hidden = true;
+$("btn-full").onclick = () => { const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: "hide" }); if (p && p.catch) p.catch(() => toast("Full screen isn't allowed here. Press F11 instead.")); };
+document.addEventListener("fullscreenchange", () => { $("full-icon").innerHTML = document.fullscreenElement ? '<path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/>' : '<path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/>'; setTimeout(layout, 50); });
+document.addEventListener("keydown", e => {
+  if (e.target.closest && e.target.closest("select,input")) return;
+  const modal = !$("settings").hidden || !$("confirm").hidden || !$("printer").hidden;
+  if (e.key === "Escape") { $("confirm").hidden = $("settings").hidden = $("printer").hidden = true; if (!modal && state.scanning) stopScan(); return; }
+  if (modal || e.altKey) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+  if (e.ctrlKey || e.metaKey) return;
+  if (e.target.closest && e.target.closest(".card")) return;
+  if (e.key === " ") { e.preventDefault(); $("btn-play").click(); }
+  if (e.key === "Enter" && state.scanning) { e.preventDefault(); addScanned(); }
+  if (e.key.toLowerCase() === "s") $("btn-scan").click();
+  if (e.key.toLowerCase() === "f" && !$("btn-full").hidden) $("btn-full").click();
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && pieces.length) { const i = Math.max(0, idx(selId)) + (e.key === "ArrowLeft" ? -1 : 1); selId = pieces[Math.max(0, Math.min(pieces.length - 1, i))].id; markStrip(true); }
+});
+async function buildSettings() {
+  const B = $("settings-body"); B.innerHTML = "";
+  const h = t => { const e = document.createElement("h3"); e.textContent = t; B.append(e); };
+  const field = (label, el, swatch) => { const f = document.createElement("div"); f.className = "field"; const l = document.createElement("label"); if (swatch) { const i = document.createElement("i"); i.style.background = swatch; l.append(i); } l.append(label); l.htmlFor = el.id; f.append(l, el); B.append(f); };
+  const pick = (id, opts, val, fn) => { const s = document.createElement("select"); s.id = id; opts.forEach(o => { if (o.group) { const g = document.createElement("optgroup"); g.label = o.group; o.items.forEach(([v, t]) => g.append(new Option(t, v))); s.append(g); } else s.append(new Option(o[1], o[0])); }); s.value = String(val); s.onchange = () => fn(s.value); return s; };
+  const box = (id, val, fn) => { const c = document.createElement("input"); c.type = "checkbox"; c.id = id; c.checked = !!val; c.onchange = () => fn(c.checked); return c; };
+  const fam = {}; Object.entries(INSTRUMENTS).forEach(([id, d]) => { if (d.family !== "Drums" && id !== "silence") (fam[d.family] = fam[d.family] || []).push([id, d.label]); });
+  const instOpts = Object.entries(fam).map(([group, items]) => ({ group, items }));
+  h("What each sticker colour plays");
+  STICKER_ORDER.forEach(k => field(STICKERS[k].label + " sticker", pick("s-" + k, instOpts, S[k], v => { S[k] = v; saveSettings(); ensureAudio().then(ok => ok && inst(v)(noteName(rowMidi(2)), .8, .5, Tone.now() + .03, .4)); }), STICKERS[k].fill));
+  field("Drum sounds", pick("s-kit", Object.entries(DRUM_KITS).map(([k, v]) => [k, v.label]), S.kit, v => { S.kit = v; saveSettings(); ensureAudio().then(ok => { if (!ok) return; const t = Tone.now() + .02; DRUM_ROWS.forEach((d, j) => { const f = drumKit(S.kit)[d.key]; if (f) f(t + j * .2, .9); }); }); }));
+  h("Notes and timing");
+  field("Scale", pick("s-scale", Object.entries(SCALES).map(([k, v]) => [k, v.label]), S.scale, v => { S.scale = v; saveSettings(); }));
+  field("Key", pick("s-key", KEYS.map(k => [k, k]), S.key, v => { S.key = v; saveSettings(); }));
+  field("Pitch", pick("s-oct", [[3, "Low"], [4, "Middle"], [5, "High"]], S.octave, v => { S.octave = +v; saveSettings(); }));
+  field("Each square lasts", pick("s-split", [[2, "Half a beat"], [1, "One beat"]], S.split, v => { S.split = +v; saveSettings(); if (state.playing) setPlaying(true); }));
+  h("Camera");
+  const camSel = pick("s-cam", [["", "Default camera"]], S.camera, v => { S.camera = v; saveSettings(); if (state.scanning) { stopScan(); startScan(); } });
+  field("Camera", camSel);
+  field("Show the camera like a mirror", box("s-mirror", S.mirror, v => { S.mirror = v; saveSettings(); }));
+  field("Add a sheet when it's held still", box("s-auto", S.autoAdd, v => { S.autoAdd = v; saveSettings(); }));
+  field("Play each sheet when it's added", box("s-play", S.playOnScan, v => { S.playOnScan = v; saveSettings(); }));
+  const p = document.createElement("p"); p.style.marginTop = "14px"; p.textContent = "Colours, scale and key change how every piece sounds, including ones already scanned. Print new sheets after changing the scale or key so the note names on the paper match."; B.append(p);
+  const r = document.createElement("div"); r.className = "row"; r.style.justifyContent = "flex-start";
+  const b = document.createElement("button"); b.textContent = "Reset settings"; b.onclick = () => { Object.assign(S, DEFAULTS); saveSettings(); renderDock(); buildSettings(); toast("Settings reset"); };
+  r.append(b); B.append(r);
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === "videoinput");
+    devs.forEach((d, i) => camSel.append(new Option(d.label || "Camera " + (i + 1), d.deviceId)));
+    camSel.value = S.camera;
+  } catch (e) {}
+}
+
+/* ---------- start ---------- */
+function loop(now) {
+  scanTick(now);
+  if (state.scanning) drawCam(now); else drawGrid(now);
+  requestAnimationFrame(loop);
+}
+layout(); renderDock(); renderStrip(); requestAnimationFrame(loop);
+window.stickersong = { get pieces() { return pieces; }, S, analyse, sheetSVG, homography, project, SHEET, MARKERS, cellCentre, readCells, scan, state, addScanned };
+</script>
+</body>
+</html>
