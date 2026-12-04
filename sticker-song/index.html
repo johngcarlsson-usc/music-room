@@ -580,6 +580,7 @@ function sheetSVG() {
     }
   }
   o.push(t(SHEET.labelX + SHEET.labelW / 2, rowTop(0) - 1.6, 2.8, "Notes", 'fill="#8a95a0" text-anchor="middle"'));
+  o.push(t(SHEET.labelX + SHEET.labelW / 2, rowTop(ROWS_MELODY) - 1, 2.8, "Drums", 'fill="#1565c0" text-anchor="middle"'));
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wd} ${Ht}" width="${Wd}mm" height="${Ht}mm">${o.join("")}</svg>`;
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
@@ -846,7 +847,7 @@ function layout() {
   const r = canvas.getBoundingClientRect();
   DPR = Math.min(window.devicePixelRatio || 1, 2.5); W = r.width; H = r.height;
   canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
-  const head = 62, pad = 12, gap = 10, labelW = W < 560 ? 54 : 84;
+  const head = 62, pad = 12, gap = 30, labelW = W < 560 ? 54 : 84;
   const rowH = Math.max(10, (H - head - pad - gap) / NROWS);
   const colW = Math.min((W - pad * 2 - labelW) / COLS, rowH * 2.2), gw = colW * COLS + labelW;
   const x0 = Math.max(pad, (W - gw) / 2) + labelW;
@@ -854,6 +855,11 @@ function layout() {
 }
 window.addEventListener("resize", layout);
 const rowY = r => G.y0 + r * G.rowH + (r >= ROWS_MELODY ? G.gap : 0);
+const DRUM_INK = "#1976d2";
+function drumX(g, x, y, r, w, ink = DRUM_INK) {              // a drum hit is an X, so it never looks like a low note
+  g.strokeStyle = ink; g.lineWidth = w; g.lineCap = "round"; g.beginPath();
+  g.moveTo(x - r, y - r); g.lineTo(x + r, y + r); g.moveTo(x + r, y - r); g.lineTo(x - r, y + r); g.stroke(); g.lineCap = "butt";
+}
 function shape(kind, x, y, r) {
   ctx.beginPath();
   if (kind === "circle") ctx.arc(x, y, r, 0, 7);
@@ -882,7 +888,12 @@ function drawGrid(now) {
   if (im) { const ih = 44, iw = im.width * ih / im.height, x = lx + ctx.measureText(label).width + 18; ctx.drawImage(im, x, G.head / 2 - ih / 2, iw, ih); ctx.strokeStyle = "#e1e5ea"; ctx.lineWidth = 1; ctx.strokeRect(x + .5, G.head / 2 - ih / 2 + .5, iw - 1, ih - 1); }
   // beat shading, playhead
   const playingHere = state.playing && state.piece === p.id;
-  for (let c = 0; c < COLS; c++) if (Math.floor(c / S.split) % 2) { ctx.fillStyle = "#f3f4f7"; ctx.fillRect(G.x0 + c * G.colW, rowY(0), G.colW, G.rowH * ROWS_MELODY); ctx.fillRect(G.x0 + c * G.colW, rowY(ROWS_MELODY), G.colW, G.rowH * DRUM_ROWS.length); }
+  const dTop = rowY(ROWS_MELODY), dH = G.rowH * DRUM_ROWS.length;
+  ctx.fillStyle = "#f1f7fd"; ctx.fillRect(G.x0, dTop, G.x1 - G.x0, dH);
+  ctx.strokeStyle = "#90b8e0"; ctx.lineWidth = 2; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.moveTo(G.x0 - G.labelW + 6, dTop - G.gap / 2); ctx.lineTo(G.x1, dTop - G.gap / 2); ctx.stroke(); ctx.setLineDash([]);
+  ctx.font = "600 14px Fredoka, system-ui, sans-serif"; ctx.textAlign = "center"; const dl = "DRUMS", dw = ctx.measureText(dl).width + 20, dx = (G.x0 + G.x1) / 2;
+  ctx.fillStyle = "#fff"; ctx.fillRect(dx - dw / 2, dTop - G.gap / 2 - 9, dw, 18); ctx.fillStyle = "#1565c0"; ctx.fillText(dl, dx, dTop - G.gap / 2 + 1);
+  for (let c = 0; c < COLS; c++) if (Math.floor(c / S.split) % 2) { ctx.fillStyle = "#f3f4f7"; ctx.fillRect(G.x0 + c * G.colW, rowY(0), G.colW, G.rowH * ROWS_MELODY); ctx.fillStyle = "#e4eef9"; ctx.fillRect(G.x0 + c * G.colW, rowY(ROWS_MELODY), G.colW, G.rowH * DRUM_ROWS.length); }
   if (playingHere && state.col >= 0) { ctx.fillStyle = "rgba(233,84,142,.14)"; ctx.fillRect(G.x0 + state.col * G.colW, rowY(0), G.colW, rowY(NROWS - 1) + G.rowH - rowY(0)); }
   // lines
   ctx.lineWidth = 1;
@@ -894,8 +905,11 @@ function drawGrid(now) {
   const rad = Math.min(G.colW, G.rowH) * .38, cells = view(p);
   for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) {
     const ch = cells[r * COLS + c], x = G.x0 + (c + .5) * G.colW, y = rowY(r) + G.rowH / 2;
+    const drum = r >= ROWS_MELODY;
+    if (ch === "." && drum) { drumX(ctx, x, y, rad * .25, 2, "#c3d3e4"); continue; }
     if (ch === ".") { ctx.setLineDash([3, 4]); ctx.strokeStyle = "#d5dbe2"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.stroke(); ctx.setLineDash([]); continue; }
     const t = playingHere ? now - (state.bumps[r * COLS + c] || -1e9) : 1e9, b = t < 220 ? Math.sin(t / 220 * Math.PI) : 0;
+    if (drum) { drumX(ctx, x, y, rad * .62 * (1 + .18 * b), Math.max(5, rad * .3)); continue; }
     ctx.fillStyle = STICKERS[ch].fill; ctx.beginPath(); ctx.arc(x, y, rad * (1 + .18 * b), 0, 7); ctx.fill();
     ctx.strokeStyle = STICKERS[ch].edge; ctx.lineWidth = 2; ctx.stroke();
   }
@@ -926,7 +940,7 @@ canvas.addEventListener("pointerdown", e => {
   const p = sel(); if (!p) return;
   const rc = canvas.getBoundingClientRect(), cell = cellAt(e.clientX - rc.left, e.clientY - rc.top); if (!cell) return;
   e.preventDefault(); snapshot();
-  const [sr, sc] = turnRC(cell.r, cell.c, state.tf), i = sr * COLS + sc, order = [".", ...STICKER_ORDER], next = order[(order.indexOf(p.cells[i]) + 1) % order.length];
+  const [sr, sc] = turnRC(cell.r, cell.c, state.tf), i = sr * COLS + sc, order = [".", ...STICKER_ORDER], next = sr >= ROWS_MELODY ? (p.cells[i] === "." ? "y" : ".") : order[(order.indexOf(p.cells[i]) + 1) % order.length];
   p.cells = p.cells.slice(0, i) + next + p.cells.slice(i + 1); persist(); drawMini(p);
   if (next !== ".") ensureAudio().then(ok => ok && playCell(view(p), cell.r, cell.c, Tone.now() + .02));
 });
@@ -940,9 +954,12 @@ function drawDots(cv, cells) {                                // a small picture
   const r = cv.getBoundingClientRect(), dpr = 2; if (!r.width) return;
   cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
   const g = cv.getContext("2d"); g.scale(dpr, dpr);
-  const gap = r.height / 30, pw = 8, ph = 5, cw = (r.width - pw * 2) / COLS, chh = (r.height - ph * 2 - gap) / NROWS, rad = Math.min(cw, chh) * .42;
+  const gap = r.height / 7, pw = 8, ph = 5, cw = (r.width - pw * 2) / COLS, chh = (r.height - ph * 2 - gap) / NROWS, rad = Math.min(cw, chh) * .42;
+  const ly = ph + ROWS_MELODY * chh + gap / 2;                 // a line between the melody and the drums
+  g.strokeStyle = "#9cc0e4"; g.lineWidth = Math.max(1, r.height / 120); g.setLineDash([4, 3]); g.beginPath(); g.moveTo(pw, ly); g.lineTo(r.width - pw, ly); g.stroke(); g.setLineDash([]);
   for (let rr = 0; rr < NROWS; rr++) for (let c = 0; c < COLS; c++) {
     const ch = cells[rr * COLS + c], x = pw + (c + .5) * cw, y = ph + (rr + .5) * chh + (rr >= ROWS_MELODY ? gap : 0);
+    if (rr >= ROWS_MELODY && ch !== ".") { drumX(g, x, y, rad * .75, Math.max(1.6, rad * .45)); continue; }
     g.beginPath(); g.arc(x, y, ch === "." ? Math.max(1.1, rad * .12) : rad, 0, 7); g.fillStyle = ch === "." ? "#cfd6dd" : STICKERS[ch].fill; g.fill();
   }
 }
