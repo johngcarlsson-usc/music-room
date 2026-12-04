@@ -44,6 +44,13 @@ header.top h1 { margin: 0; font-family: var(--font-display); font-weight: 600; f
 .camstatus .msg.good { background: #1f9d55; }
 .camstatus .bar { width: 160px; height: 8px; border-radius: 99px; background: rgba(255,255,255,.25); overflow: hidden; }
 .camstatus .bar i { display: block; height: 100%; width: 0; background: #ffd23f; }
+.camtune { position: absolute; right: 12px; top: 64px; width: 300px; background: rgba(20,23,28,.82); border-radius: 14px; padding: 10px; display: grid; gap: 8px; color: #fff; font-family: var(--font-display); font-weight: 600; font-size: 14px; }
+.camtune canvas { width: 100%; height: auto; aspect-ratio: 3 / 2; display: block; background: #fff; border-radius: 8px; }
+.camtune .sens { display: flex; align-items: center; gap: 8px; }
+.camtune .sens input { flex: 1; accent-color: #ffd23f; min-width: 0; }
+.camtune button { font: inherit; border: 0; border-radius: 999px; padding: 5px 12px; background: #fff; color: var(--ink); cursor: pointer; }
+.camtune button[aria-pressed="true"] { background: #ffd23f; }
+@media (max-width: 760px) { .camtune { width: 200px; } }
 .cambtns { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); display: flex; gap: 10px; }
 .cambtns button { font-family: var(--font-display); font-weight: 600; font-size: 17px; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; background: #fff; color: var(--ink); }
 .cambtns button.primary { background: var(--accent); color: #fff; }
@@ -195,6 +202,11 @@ video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-eve
   <div id="camwrap" hidden>
     <canvas id="camview"></canvas>
     <div class="camstatus"><div class="msg" id="cam-msg" role="status" aria-live="polite">Starting the camera…</div><div class="bar" id="cam-bar" hidden><i id="cam-fill"></i></div></div>
+    <div class="camtune" id="camtune">
+      <div class="peek-h">What I see</div>
+      <canvas id="campeek" width="300" height="200"></canvas>
+      <div class="sens"><span>Dark</span><input type="range" id="sens" min="0" max="100" step="1" aria-label="Line sensitivity"><span>Faint</span><button id="sens-auto" aria-pressed="true" title="Measure the paper and pick the sensitivity automatically">Auto</button></div>
+    </div>
     <div class="cambtns"><button id="cam-grab" title="Add the sheet now (Enter)">Add it now</button><button class="primary" id="cam-done">Done scanning</button></div>
   </div>
 </div>
@@ -393,14 +405,23 @@ const INSTR = [
   { id: "strings", label: "Violin" },
 ];
 const DEFAULT_INSTS = ["piano"];
+
+/* Neon dot stickers stuck on a drawing make a sound effect when the light reaches them (Sticker Song's stickers). */
+const STICKERS = {
+  y: { label: "Yellow sticker", fill: "#f2e01f" },
+  p: { label: "Pink sticker",   fill: "#f6648c" },
+  g: { label: "Green sticker",  fill: "#55c43c" },
+};
+const STICKER_FROM_INK = { 2: "p", 3: "y", 4: "g" };         // red/pink ink -> pink, orange/yellow -> yellow, green -> green
 const bubbleAt = i => [SHEET.inst.x, SHEET.inst.y0 + i * SHEET.inst.gap];
 
 const DEFAULTS = {
   key: "C", octave: 3,                        // the bottom of the box is this note
   tempo: 110, split: 2,                       // split 2: each step is half a beat
   repeat: "all",                              // all | once | one
-  pen: "pen",                                 // pen | pencil (pencil makes the camera more sensitive)
+  sens: null,                                 // line sensitivity 0..100, or null for automatic
   slide: false,                               // true: one sliding sound that follows each line, instead of the instruments
+  fx: { y: "boing", p: "tada", g: "ribbit" },  // sound effect for each sticker colour
   mirror: true, autoAdd: true, playOnScan: true, camera: "",
 };
 
@@ -447,7 +468,8 @@ const saveSettings = () => save("drawsong-settings", S);
 const validCells = s => typeof s === "string" && s.length === NCELLS && /^[.krygb]+$/.test(s);
 let pieces = (load("drawsong-pieces", []) || []).filter(p => p && validCells(p.cells) && typeof p.pic === "string");
 let nextId = pieces.reduce((m, p) => Math.max(m, p.id || 0), 0) + 1;
-pieces.forEach(p => { if (!p.id) p.id = nextId++; p.insts = cleanInsts(p.insts); });
+pieces.forEach(p => { if (!p.id) p.id = nextId++; p.insts = cleanInsts(p.insts); if (!Array.isArray(p.stickers)) p.stickers = []; });
+S.fx = Object.assign({}, DEFAULTS.fx, S.fx || {}); Object.keys(S.fx).forEach(k => { if (!INSTRUMENTS[S.fx[k]]) S.fx[k] = DEFAULTS.fx[k]; });
 function cleanInsts(a) { const ok = Array.isArray(a) ? a.filter(id => INSTR.some(i => i.id === id)) : []; return ok.length ? ok : DEFAULT_INSTS.slice(); }
 let selId = pieces.length ? pieces[0].id : null;
 const history = [];
@@ -501,6 +523,7 @@ const TURN_SAYS = { none: "", back: "Retrograde: it's playing backwards!", flip:
 const TURN_MS = 800;                                          // how long the picture takes to turn over
 const turnBack = tf => tf === "back" || tf === "both", turnFlip = tf => tf === "flip" || tf === "both";
 function turnRC(r, c, tf) { return [turnFlip(tf) ? ROWS - 1 - r : r, turnBack(tf) ? COLS - 1 - c : c]; }
+function viewStickers(p) { return (p.stickers || []).map(st => { const [r, c] = turnRC(st.r, st.c, state.tf); return { r, c, col: st.col }; }); }
 function view(p) {                                            // the piece as it sounds and shows right now
   if (state.tf === "none") return p.cells;
   let o = ""; for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) { const [rr, cc] = turnRC(r, c, state.tf); o += p.cells[rr * COLS + cc]; }
@@ -517,8 +540,9 @@ function onsets(cells, c) {
   }
   return out;
 }
-function playColumn(cells, c, time, insts) {
+function playColumn(cells, c, time, insts, stickers) {
   insts = insts && insts.length ? insts : DEFAULT_INSTS;
+  if (stickers) stickers.forEach(st => { if (st.c === c) try { inst(S.fx[st.col])(noteName(rowMidi(st.r)), .9, .5, time, stepSeconds() * 2); } catch (e) {} });
   if (S.slide) { playGlides(cells, c, time); return; }
   const on = onsets(cells, c); if (!on.length) return;
   const v = .78 / Math.sqrt(Math.max(1, on.length * .7)) / Math.sqrt(insts.length), step = stepSeconds();
@@ -582,11 +606,14 @@ function applyTransport() {
       const st = state.step % total; piece = pieces[Math.floor(st / COLS)]; c = st % COLS;
     }
     state.step++;
-    const cells = view(piece); playColumn(cells, c, time, piece.insts);
+    const cells = view(piece), sts = viewStickers(piece); playColumn(cells, c, time, piece.insts, sts);
     Tone.Draw.schedule(() => {
       state.piece = piece.id; state.col = c; state.colT = performance.now();
       if (!state.scanning && !game.on && selId !== piece.id) { selId = piece.id; markStrip(true); }
-      if (piece.id === selId) onsets(cells, c).forEach(o => { state.bumps[o.r * COLS + c] = state.colT; sparkle(o.r, c, state.colT); });
+      if (piece.id === selId) {
+        onsets(cells, c).forEach(o => { state.bumps[o.r * COLS + c] = state.colT; sparkle(o.r, c, state.colT); });
+        sts.forEach(st => { if (st.c === c) burst(st, state.colT); });
+      }
       markStrip(false);
     }, time);
   }, stepTicks + "i", 0);
@@ -773,7 +800,7 @@ function rectify(img, H, ppm, f = 1) {
   return miss > RW * RH * .02 ? null : { data: out, w: RW, h: RH, ppm };
 }
 /* Which pixels are marker ink, and which colour: 0 = paper, 1.. = INK_ORDER index + 1. */
-function inkMap(R) {
+function inkMap(R, mode) {                                   // mode "auto": always measure the cut, whatever the slider says
   const { data, w, h, ppm } = R, n = w * h, bs = Math.max(6, Math.round(7 * ppm)), bw = Math.ceil(w / bs), bh = Math.ceil(h / bs);
   // the paper's colour, block by block: a bright pixel of each block, then the brightest of each block's neighbours
   const blk = new Float32Array(bw * bh * 3), sums = [];
@@ -789,11 +816,22 @@ function inkMap(R) {
     for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { const X = bx + dx, Y = by + dy; if (X < 0 || Y < 0 || X >= bw || Y >= bh) continue; const b = (Y * bw + X) * 3, s = blk[b] + blk[b + 1] + blk[b + 2]; if (s > best) { best = s; bi = b; } }
     const o = (by * bw + bx) * 3; white[o] = Math.max(40, blk[bi]); white[o + 1] = Math.max(40, blk[bi + 1]); white[o + 2] = Math.max(40, blk[bi + 2]);
   }
-  const raw = new Uint8Array(n);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, k = i * 4, o = (Math.floor(y / bs) * bw + Math.floor(x / bs)) * 3;
-    raw[i] = inkClass(data[k] / white[o], data[k + 1] / white[o + 1], data[k + 2] / white[o + 2]);
+  // every pixel as a share of its paper's brightness (1 = paper, lower = darker)
+  const norm = new Float32Array(n * 3);
+  for (let y = 0; y < h; y++) {
+    const fy = Math.max(0, Math.min(bh - 1, (y + .5) / bs - .5)), y0 = Math.floor(fy), y1 = Math.min(bh - 1, y0 + 1), ty = fy - y0;
+    for (let x = 0; x < w; x++) {
+      const fx = Math.max(0, Math.min(bw - 1, (x + .5) / bs - .5)), x0 = Math.floor(fx), x1 = Math.min(bw - 1, x0 + 1), tx = fx - x0, i = y * w + x, k = i * 4;
+      for (let c = 0; c < 3; c++) {
+        const a = white[(y0 * bw + x0) * 3 + c], b = white[(y0 * bw + x1) * 3 + c], d = white[(y1 * bw + x0) * 3 + c], e = white[(y1 * bw + x1) * 3 + c];
+        const wh = (a * (1 - tx) + b * tx) * (1 - ty) + (d * (1 - tx) + e * tx) * ty;
+        norm[i * 3 + c] = Math.min(1.3, data[k + c] / wh);
+      }
+    }
   }
+  const cut = mode === "auto" || S.sens == null ? autoCut(norm, n) : sensCut(S.sens);
+  const raw = new Uint8Array(n);
+  for (let i = 0; i < n; i++) raw[i] = inkClass(norm[i * 3], norm[i * 3 + 1], norm[i * 3 + 2], cut);
   // drop specks: small separate bits of "ink" (paper grain, dust) go; any line, however thin, stays
   const ink = new Uint8Array(n), seen = new Uint8Array(n), stack = new Int32Array(n), comp = [];
   const minPx = Math.max(4, Math.round(VISION.speck * ppm * ppm));
@@ -809,13 +847,21 @@ function inkMap(R) {
     }
     if (comp.length >= minPx) for (const i of comp) ink[i] = raw[i];
   }
+  ink.norm = norm; ink.cut = cut;
   return ink;
 }
-const blackCut = () => S.pen === "pencil" ? .86 : VISION.black;
-function inkClass(R, G, B) {
-  R = Math.min(1.3, R); G = Math.min(1.3, G); B = Math.min(1.3, B);
+/* Automatic contrast: how much the plain paper varies, and a cut just darker than that,
+   so faint pencil on a washed-out webcam picture still counts as ink. */
+function autoCut(norm, n) {
+  const v = []; for (let i = 0; i < n; i += 3) v.push(Math.max(norm[i * 3], norm[i * 3 + 1], norm[i * 3 + 2]));
+  v.sort((a, b) => a - b);
+  const med = v[v.length >> 1], dev = v.map(x => Math.abs(x - med)).sort((a, b) => a - b)[v.length >> 1] * 1.4826;
+  return Math.max(.6, Math.min(.95, med - Math.max(.045, dev * 5)));
+}
+const sensCut = s => .55 + .42 * s / 100;                     // the slider: 0 = only dark lines ... 100 = the faintest marks
+function inkClass(R, G, B, cut) {
   const mx = Math.max(R, G, B), mn = Math.min(R, G, B), sat = mx > 0 ? (mx - mn) / mx : 0;
-  if (sat < VISION.minSat) return mx < blackCut() ? 1 : 0;
+  if (sat < VISION.minSat) return mx < cut ? 1 : 0;
   if (mx >= VISION.pale && sat < .42) return 0;
   let hue;
   if (mx === R) hue = 60 * (((G - B) / (mx - mn)) % 6); else if (mx === G) hue = 60 * ((B - R) / (mx - mn) + 2); else hue = 60 * ((R - G) / (mx - mn) + 4);
@@ -858,7 +904,7 @@ function inkNotes(ink, w, h, ppm) {
 function readBubbles(img, H, f = 1) {
   const w = img.width, h = img.height, d = img.data, I = SHEET.inst;
   const lum = (x, y) => { const [u, v] = project(H, x, y), X = Math.round(u * f), Y = Math.round(v * f); if (X < 0 || Y < 0 || X >= w || Y >= h) return -1; const j = (Y * w + X) * 4; return d[j] * .3 + d[j + 1] * .59 + d[j + 2] * .11; };
-  const out = [], cut = S.pen === "pencil" ? .82 : .72;
+  const out = [], cut = S.sens == null ? .82 : Math.min(.9, sensCut(S.sens));
   INSTR.forEach((ins, i) => {
     const [bx, by] = bubbleAt(i), paper = [];
     for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2, v = lum(bx + (I.r + 1.6) * Math.cos(t), by + (I.r + 1.6) * Math.sin(t)); if (v >= 0) paper.push(v); }
@@ -876,12 +922,48 @@ function readBubbles(img, H, f = 1) {
 const instNames = ids => ids.map(id => INSTR.find(i => i.id === id).label).join(" + ");
 function readDrawing(img, H, ppm, f = 1) {
   const R = rectify(img, H, ppm, f); if (!R) return null;
-  const ink = inkMap(R);
-  return { cells: inkNotes(ink, R.w, R.h, ppm), R, ink };
+  const ink = inkMap(R), st = findStickers(ink, R.w, R.h, ppm);
+  return { cells: inkNotes(st.lines, R.w, R.h, ppm), stickers: st.stickers, R, ink };
 }
-function rasterURL(R) {
+/* Stickers: big, round, solid patches of bright colour. They are taken out of the lines, so they don't also play notes. */
+function findStickers(ink, w, h, ppm) {
+  const n = w * h, lines = ink.slice(), seen = new Uint8Array(n), stack = new Int32Array(n), stickers = [];
+  const minA = 90 * ppm * ppm, maxA = 600 * ppm * ppm;          // a 2 cm sticker is about 300 square millimetres
+  for (let s0 = 0; s0 < n; s0++) {
+    if (seen[s0] || !STICKER_FROM_INK[ink[s0]]) continue;
+    let sp = 0; stack[sp++] = s0; seen[s0] = 1; const comp = [], votes = {};
+    let minx = w, maxx = 0, miny = h, maxy = 0;
+    while (sp) {
+      const i = stack[--sp], x = i % w, y = (i - x) / w; comp.push(i); votes[ink[i]] = (votes[ink[i]] || 0) + 1;
+      if (x < minx) minx = x; if (x > maxx) maxx = x; if (y < miny) miny = y; if (y > maxy) maxy = y;
+      for (const j of [i - 1, i + 1, i - w, i + w]) if (j >= 0 && j < n && !seen[j] && STICKER_FROM_INK[ink[j]] && Math.abs((j % w) - x) <= 1) { seen[j] = 1; stack[sp++] = j; }
+    }
+    const bw = maxx - minx + 1, bh = maxy - miny + 1, fill = comp.length / (bw * bh);
+    if (comp.length < minA || comp.length > maxA || fill < .64 || Math.max(bw, bh) / Math.min(bw, bh) > 1.4) continue;   // round and solid, like a dot sticker
+    const top = +Object.keys(votes).reduce((a, b) => votes[a] >= votes[b] ? a : b);
+    const cx = (minx + maxx + 1) / 2, cy = (miny + maxy + 1) / 2;
+    stickers.push({ c: Math.min(COLS - 1, Math.floor(cx / w * COLS)), r: Math.min(ROWS - 1, Math.floor(cy / h * ROWS)), col: STICKER_FROM_INK[top] });
+    // clear the sticker and a little rim around it from the lines
+    const pad = Math.round(1.2 * ppm);
+    for (let y = Math.max(0, miny - pad); y <= Math.min(h - 1, maxy + pad); y++) for (let x = Math.max(0, minx - pad); x <= Math.min(w - 1, maxx + pad); x++) {
+      if ((x - cx) ** 2 / ((bw / 2 + pad) ** 2) + (y - cy) ** 2 / ((bh / 2 + pad) ** 2) <= 1) lines[y * w + x] = 0;
+    }
+  }
+  return { lines, stickers };
+}
+function rasterURL(R, ink) {
   const c = document.createElement("canvas"); c.width = R.w; c.height = R.h;
-  c.getContext("2d").putImageData(new ImageData(R.data, R.w, R.h), 0, 0);
+  let data = R.data;
+  if (ink && ink.norm) {                                        // stretch the contrast: paper turns white, anything at the ink cut turns mid-dark
+    const gain = .62 / Math.max(.03, 1 - ink.cut), nm = ink.norm; data = new Uint8ClampedArray(R.data.length);
+    for (let i = 0, n = R.w * R.h; i < n; i++) {
+      const r = nm[i * 3], g = nm[i * 3 + 1], b = nm[i * 3 + 2], lum = r * .3 + g * .59 + b * .11, e = Math.max(0, 1 - Math.max(0, 1 - lum) * gain);
+      const sat = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(.01, Math.max(r, g, b)), keep = sat > .3 ? 1.6 : 0;   // only really colourful things keep their colour
+      data[i * 4] = 255 * (e + (r - lum) * keep); data[i * 4 + 1] = 255 * (e + (g - lum) * keep); data[i * 4 + 2] = 255 * (e + (b - lum) * keep);
+    }
+    for (let i = 3; i < data.length; i += 4) data[i] = 255;
+  }
+  c.getContext("2d").putImageData(new ImageData(data, R.w, R.h), 0, 0);
   return c.toDataURL("image/jpeg", .82);
 }
 /* A straightened photo of the name line, for the line-up cards */
@@ -954,7 +1036,7 @@ function scanTick(now) {
     if (k < 1) {
       if (fcv.width !== vw || fcv.height !== vh) { fcv.width = vw; fcv.height = vh; }
       fctx.drawImage(video, 0, 0); const full = fctx.getImageData(0, 0, vw, vh);
-      const rd = readDrawing(full, res.H, VISION.livePpm, 1 / k); if (rd) res.cells = rd.cells;
+      const rd = readDrawing(full, res.H, VISION.livePpm, 1 / k); if (rd) { res.cells = rd.cells; drawPeek(rd); }
       res.insts = readBubbles(full, res.H, 1 / k);
     } else res.insts = readBubbles(img, res.H);
   } catch (e) { console.warn(e); res.insts = res.insts || []; }
@@ -982,13 +1064,31 @@ function addScanned() {
   if (!rd) { toast("Hold the whole sheet in view"); return; }
   snapshot();
   let insts = res.insts || []; try { insts = readBubbles(img, res.H, f); } catch (e) {}
-  const p = { id: nextId++, cells: rd.cells, pic: rasterURL(rd.R), name: null, insts: cleanInsts(insts) };
+  const p = { id: nextId++, cells: rd.cells, pic: rasterURL(rd.R, rd.ink), name: null, insts: cleanInsts(insts), stickers: rd.stickers || [] };
   try { p.name = nameStrip(img, res.H, f); } catch (e) {}
   pieces.push(p); selId = p.id; persist(); renderStrip(true);
   scan.armed = false; scan.lastAdded = res.cells; scan.flash = performance.now(); $("cam-bar").hidden = true;
   camMsg(`Drawing ${pieces.length} added: ${instNames(p.insts)}. Next one!`, true);
   if (S.playOnScan && !state.playing) previewPiece(p); else chime();
 }
+/* "What I see": the straightened drawing box, with only the lines the scanner picked up, and its notes */
+function drawPeek(rd) {
+  const cv = $("campeek"), g = cv.getContext("2d"), W2 = cv.width, H2 = cv.height, { w, h } = rd.R, ink = rd.ink;
+  const img = g.createImageData(w, h);
+  for (let i = 0; i < w * h; i++) { const on = ink[i]; img.data[i * 4] = on ? 30 : 255; img.data[i * 4 + 1] = on ? 41 : 255; img.data[i * 4 + 2] = on ? 59 : 255; img.data[i * 4 + 3] = 255; }
+  const tmp = document.createElement("canvas"); tmp.width = w; tmp.height = h; tmp.getContext("2d").putImageData(img, 0, 0);
+  g.fillStyle = "#fff"; g.fillRect(0, 0, W2, H2); g.drawImage(tmp, 0, 0, W2, H2);
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (rd.cells[r * COLS + c] !== ".") { g.beginPath(); g.arc((c + .5) * W2 / COLS, (r + .5) * H2 / ROWS, 3, 0, 7); g.fillStyle = pitchColor(r); g.fill(); }
+  (rd.stickers || []).forEach(st => { g.beginPath(); g.arc((st.c + .5) * W2 / COLS, (st.r + .5) * H2 / ROWS, 9, 0, 7); g.fillStyle = STICKERS[st.col].fill; g.fill(); g.lineWidth = 2; g.strokeStyle = "#26303b"; g.stroke(); });
+  if (S.sens == null) { $("sens").value = Math.round((ink.cut - .55) / .42 * 100); }
+}
+function syncSens() {
+  $("sens-auto").setAttribute("aria-pressed", String(S.sens == null));
+  if (S.sens != null) $("sens").value = S.sens;
+}
+$("sens").oninput = () => { S.sens = +$("sens").value; saveSettings(); syncSens(); };
+$("sens-auto").onclick = () => { S.sens = null; saveSettings(); syncSens(); };
+syncSens();
 function drawCam(now) {
   const r = camview.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, 2);
   if (camview.width !== Math.round(r.width * dpr) || camview.height !== Math.round(r.height * dpr)) { camview.width = Math.round(r.width * dpr); camview.height = Math.round(r.height * dpr); }
@@ -1038,7 +1138,7 @@ function glowImg(p, flip) {
   const im = picImg(p); if (!im) return null;
   const w = im.naturalWidth, h = im.naturalHeight, c = document.createElement("canvas"); c.width = w; c.height = h;
   const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0);
-  const src = g.getImageData(0, 0, w, h), ink = inkMap({ data: src.data, w, h, ppm: w / READ.w }), out = g.createImageData(w, h);
+  const src = g.getImageData(0, 0, w, h), ink = inkMap({ data: src.data, w, h, ppm: w / READ.w }, "auto"), out = g.createImageData(w, h);
   // each bit of ink lights up in the colour of the note it plays (the same colours as the note names)
   const rgb = Array.from({ length: ROWS }, (_, r) => { const hex = pitchColor(flip ? ROWS - 1 - r : r); return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); });
   for (let i = 0; i < w * h; i++) { if (!ink[i]) continue; const [r, gg, b] = rgb[Math.min(ROWS - 1, Math.floor(Math.floor(i / w) * ROWS / h))]; out.data[i * 4] = r; out.data[i * 4 + 1] = gg; out.data[i * 4 + 2] = b; out.data[i * 4 + 3] = 255; }
@@ -1129,6 +1229,13 @@ function drawGrid(now) {
       ctx.beginPath(); ctx.arc(x0 + (c + .5) * G.colW, y0 + (r + .5) * G.rowH, Math.min(G.rowH, G.colW) * (.4 + k * 1.1), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     }
   }
+  // sticker bursts: a big ring that grows and fades
+  bursts = bursts.filter(b => now - b.t0 < 900);
+  for (const b of bursts) {
+    const k = (now - b.t0) / 900, bx = x0 + (b.c + .5) * G.colW, by = y0 + (b.r + .5) * G.rowH;
+    ctx.globalAlpha = 1 - k; ctx.strokeStyle = b.col; ctx.lineWidth = 10 * (1 - k) + 2;
+    ctx.beginPath(); ctx.arc(bx, by, G.rowH * (1 + k * 3), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+  }
   // sparkles: little stars that fly off each new note and fade
   if (sparks.length) {
     const keep = [];
@@ -1144,6 +1251,11 @@ function drawGrid(now) {
 const lit = document.createElement("canvas"), litCtx = lit.getContext("2d");
 const SPARK_MS = 800;
 let sparks = [];
+let bursts = [];
+function burst(st, t0) {
+  bursts.push({ r: st.r, c: st.c, col: STICKERS[st.col].fill, t0 });
+  for (let k = 0; k < 22; k++) sparks.push({ r: st.r, c: st.c, t0, a: Math.random() * Math.PI * 2, sp: 60 + Math.random() * 140, size: 4 + Math.random() * 6, col: Math.random() < .25 ? "#ffffff" : STICKERS[st.col].fill });
+}
 function sparkle(r, c, t0) {
   if (sparks.length > 400) return;
   for (let k = 0; k < 7; k++) sparks.push({ r, c, t0, a: Math.random() * Math.PI * 2, sp: 25 + Math.random() * 70, size: 3 + Math.random() * 4, col: Math.random() < .3 ? "#fff3b0" : pitchColor(r) });
@@ -1333,8 +1445,11 @@ async function buildSettings() {
   const fam = {}; Object.entries(INSTRUMENTS).forEach(([id, d]) => { if (d.family !== "Drums" && id !== "silence") (fam[d.family] = fam[d.family] || []).push([id, d.label]); });
   const instOpts = Object.entries(fam).map(([group, items]) => ({ group, items }));
   h("Drawings");
-  field("Drawn with", pick("s-pen", [["pen", "Pen or marker"], ["pencil", "Pencil (more sensitive)"]], S.pen, v => { S.pen = v; saveSettings(); rereadAll(); }));
+  field("Line sensitivity (adjust it live on the camera screen)", pick("s-sens", [["auto", "Automatic"], ["30", "Dark lines only"], ["60", "Medium"], ["85", "Faint pencil"]], S.sens == null ? "auto" : String(S.sens), v => { S.sens = v === "auto" ? null : +v; saveSettings(); syncSens(); }));
   field("Smooth slide: one sound that glides along each line, instead of the instruments", box("s-slide", S.slide, v => { S.slide = v; saveSettings(); }));
+  h("Sticker sound effects");
+  const allFx = {}; Object.entries(INSTRUMENTS).forEach(([id, d]) => { if (/Animals|Space|Big noises|Drums/.test(d.family)) (allFx[d.family] = allFx[d.family] || []).push([id, d.label]); });
+  Object.keys(STICKERS).forEach(k => field(STICKERS[k].label, pick("s-fx-" + k, Object.entries(allFx).map(([group, items]) => ({ group, items })), S.fx[k], v => { S.fx[k] = v; saveSettings(); ensureAudio().then(ok => ok && inst(v)(noteName(rowMidi(7)), .9, .5, Tone.now() + .03, .5)); }), STICKERS[k].fill));
   h("Notes");
   field("Key", pick("s-key", KEYS.map(k => [k, k]), S.key, v => { S.key = v; saveSettings(); }));
   field("Pitch", pick("s-oct", [[2, "Low"], [3, "Middle"], [4, "High"]], S.octave, v => { S.octave = +v; saveSettings(); }));
@@ -1479,12 +1594,12 @@ async function saveSong() {
   const btn = $("btn-save"); if (btn.disabled) return;
   if (state.playing) setPlaying(false);
   btn.disabled = true; toast("Making the recording…");
-  const step = stepSeconds(), list = pieces.map(p => ({ cells: view(p), insts: p.insts })), secs = list.length * COLS * step + 2.5;
+  const step = stepSeconds(), list = pieces.map(p => ({ cells: view(p), insts: p.insts, stickers: viewStickers(p) })), secs = list.length * COLS * step + 2.5;
   try {
     const buf = await Tone.Offline(async () => {
       resetAudio(); buildAudio();                             // fresh instruments inside the recording
       try { await FX.rev.ready; } catch (e) {}
-      list.forEach((it, i) => { for (let c = 0; c < COLS; c++) playColumn(it.cells, c, .1 + (i * COLS + c) * step, it.insts); });
+      list.forEach((it, i) => { for (let c = 0; c < COLS; c++) playColumn(it.cells, c, .1 + (i * COLS + c) * step, it.insts, it.stickers); });
     }, secs, 2, 44100);
     const d = new Date(), name = `class-drawing-song-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.wav`;
     const a = document.createElement("a"); a.href = URL.createObjectURL(wavBlob(buf)); a.download = name;
@@ -1503,7 +1618,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 layout(); renderDock(); renderStrip(); requestAnimationFrame(loop);
-window.drawsong = { get pieces() { return pieces; }, VISION, readBubbles, glides, rereadAll, INSTR, sparks: () => sparks, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, READ, MARKERS, cellCentre, readDrawing, inkMap, inkNotes, rasterURL, nameStrip, onsets, scan, state, addScanned, renderStrip, persist, COLS, ROWS };
+window.drawsong = { get pieces() { return pieces; }, findStickers, VISION, autoCut, sensCut, readBubbles, glides, rereadAll, INSTR, sparks: () => sparks, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, READ, MARKERS, cellCentre, readDrawing, inkMap, inkNotes, rasterURL, nameStrip, onsets, scan, state, addScanned, renderStrip, persist, COLS, ROWS };
 </script>
 </body>
 </html>
