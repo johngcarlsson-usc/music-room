@@ -68,17 +68,18 @@ header.top h1 { margin: 0; font-family: var(--font-display); font-weight: 600; f
 .g-reveal { display: grid; justify-items: center; gap: 10px; }
 .g-reveal img { height: 64px; width: auto; border: 1px solid var(--edge); border-radius: 8px; background: #fff; }
 .g-reveal .g-num { font-family: var(--font-display); font-weight: 600; font-size: 26px; }
-.g-card.shown h2 { display: none; }
+.g-card.asking { max-width: 1000px; }
+.g-card.shown h2, .g-card.asking h2, .g-card.asking .g-lights { display: none; }
 #game #g-grid { width: min(340px, 70vw); height: min(232px, 27vh); background: #fff; border: 1px solid var(--edge); border-radius: 12px; }
 .g-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .g-btns button { font-family: var(--font-display); font-weight: 600; font-size: 20px; border-radius: 999px; padding: 14px 26px; border: 2px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
 .g-btns button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .g-choices { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
 .g-choices:empty { display: none; }
-.g-choice { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; width: min(232px, 28vw); min-height: 92px; padding: 10px 12px 10px 50px; border: 3px solid var(--edge); border-radius: 18px; background: #fff; color: var(--ink); cursor: pointer; font-family: var(--font-display); font-weight: 600; font-size: 22px; transition: transform .1s, border-color .1s; }
+.g-choice { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; width: min(305px, 31vw); padding: 10px 10px 10px 48px; border: 3px solid var(--edge); border-radius: 18px; background: #fff; color: var(--ink); cursor: pointer; font-family: var(--font-display); font-weight: 600; font-size: 22px; transition: transform .1s, border-color .1s; }
 .g-choice:hover { border-color: var(--accent); transform: translateY(-2px); }
 .g-choice b { position: absolute; left: 12px; top: 50%; translate: 0 -50%; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 18px; }
-.g-choice img { width: 100%; height: 50px; object-fit: contain; border-radius: 6px; }
+#game .g-choice canvas { width: 100%; height: min(185px, 25vh); display: block; pointer-events: none; }
 .g-choice small { font-size: 14px; color: var(--ink-soft); }
 .g-choice.wrong { opacity: .45; cursor: default; transform: none; border-color: var(--edge); animation: g-shake .35s; }
 .g-choice.wrong::after { content: "✗"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 76px; color: #d33; }
@@ -503,7 +504,7 @@ function chime() { ensureAudio().then(ok => { if (!ok) return; const t = Tone.no
 
 /* ---------- playing the line-up ---------- */
 const state = { playing: false, step: 0, piece: null, col: -1, colT: 0, bumps: {}, scanning: false, tf: "none", list: null, turnAnim: null };
-const game = { on: false, cur: null, shown: false, found: new Set(), choices: [], wrong: new Set(), result: "", firstTry: 0 };
+const game = { hiCol: null, on: false, cur: null, shown: false, found: new Set(), choices: [], wrong: new Set(), result: "", firstTry: 0 };
 function applyTransport() {
   if (typeof Tone === "undefined" || !FX) return;
   const T = Tone.Transport; T.cancel(0); T.bpm.value = S.tempo; T.loop = false;
@@ -1011,7 +1012,7 @@ function cellAt() { return null; }
    ===================================================================== */
 const strip = $("strip");
 function drawMini(p) { const cv = strip.querySelector(`.card[data-id="${p.id}"] canvas`); if (cv) drawThumb(cv, p, "none"); }
-function drawThumb(cv, p, tf) {                               // a small picture of a drawing, for cards and the game
+function drawThumb(cv, p, tf, hiFrac = -1) {                               // a small picture of a drawing, for cards and the game
   const r = cv.getBoundingClientRect(), dpr = 2; if (!r.width) return;
   cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
   const g = cv.getContext("2d"); g.scale(dpr, dpr); g.fillStyle = "#fff"; g.fillRect(0, 0, r.width, r.height);
@@ -1019,6 +1020,7 @@ function drawThumb(cv, p, tf) {                               // a small picture
   const s = Math.min(r.width / im.naturalWidth, r.height / im.naturalHeight), w = im.naturalWidth * s, h = im.naturalHeight * s;
   g.translate(r.width / 2, r.height / 2); g.scale(turnBack(tf) ? -1 : 1, turnFlip(tf) ? -1 : 1);
   g.drawImage(im, -w / 2, -h / 2, w, h);
+  if (hiFrac >= 0) { g.setTransform(dpr, 0, 0, dpr, 0, 0); const x = (r.width - w) / 2 + hiFrac * w; g.fillStyle = "rgba(255,179,0,.25)"; g.fillRect(x - 8, (r.height - h) / 2, 16, h); g.fillStyle = "#ffb300"; g.fillRect(x - 1.5, (r.height - h) / 2, 3, h); }   // the light, where the music is now
 }
 function renderStrip(scrollToSel) {
   strip.innerHTML = "";
@@ -1216,7 +1218,7 @@ function pickChoice(id) {                                     // the class picks
   if (!game.cur || game.shown || game.wrong.has(id)) return;
   if (id === game.cur) { game.result = game.wrong.size ? "right" : "first"; if (!game.wrong.size) game.firstTry++; showMystery(); return; }
   game.wrong.add(id); renderGame();
-  $("g-msg").textContent = game.choices.length - game.wrong.size > 1 ? `Not drawing ${idx(id) + 1}. Listen again and try another!` : `Not drawing ${idx(id) + 1}. Only one left!`;
+  $("g-msg").textContent = game.choices.length - game.wrong.size > 1 ? "Not that one. Listen again and try another!" : "Not that one. Only one left!";
 }
 function renderChoices() {
   const box = $("g-choices"); box.innerHTML = "";
@@ -1224,11 +1226,18 @@ function renderChoices() {
   game.choices.forEach((id, k) => {
     const p = pieces.find(q => q.id === id); if (!p) return;
     const b = document.createElement("button"); b.className = "g-choice" + (game.wrong.has(id) ? " wrong" : "");
-    b.innerHTML = `<b>${k + 1}</b>` + (p.name ? `<img alt=""><small>Drawing ${idx(id) + 1}</small>` : `<span>Drawing ${idx(id) + 1}</span>`);
-    if (p.name) b.querySelector("img").src = p.name;
-    b.setAttribute("aria-label", `Answer ${k + 1}: drawing ${idx(id) + 1}`); b.disabled = game.wrong.has(id);
+    b.innerHTML = `<b>${k + 1}</b><canvas></canvas>`;        // the drawing only: match the picture to the music
+    b.setAttribute("aria-label", `Answer ${k + 1}`); b.disabled = game.wrong.has(id);
     b.onclick = () => pickChoice(id); box.append(b);
   });
+  game.hiCol = null; drawChoices(performance.now());
+}
+/* Redraw the answer drawings, with the light at the same place on all of them. */
+function drawChoices(now) {
+  const on = state.playing && state.piece === game.cur && !game.shown && state.col >= 0;
+  const frac = on ? (state.col + Math.min(1, (now - state.colT) / (stepSeconds() * 1000))) / COLS : -1;
+  if (frac === game.hiCol) return; game.hiCol = frac;
+  $("g-choices").querySelectorAll(".g-choice canvas").forEach((cv, k) => { const p = pieces.find(q => q.id === game.choices[k]); if (p) drawThumb(cv, p, state.tf, frac); });
 }
 function showMystery() {
   if (!game.cur || game.shown) return;
@@ -1240,9 +1249,9 @@ function renderGame() {
   if (!p) { game.cur = null; game.shown = false; }
   const has = !!p, shown = has && game.shown, allFound = pool.length && pool.every(q => game.found.has(q.id));
   const said = game.result === "first" ? "Yes! Right the first time!" : game.result === "right" ? "Yes, you got it!" : "Here's whose it was.";
-  $("g-msg").textContent = !has ? "Listen to a mystery drawing, then guess whose it is." : !shown ? `Listen… whose drawing is this? Pick ${game.choices.length === 2 ? "1 or 2" : "1, 2 or 3"}.` : allFound ? said + " That's everyone!" : said;
+  $("g-msg").textContent = !has ? "Listen to a mystery drawing, then guess whose it is." : !shown ? `Listen and watch… which drawing is playing? Pick ${game.choices.length === 2 ? "1 or 2" : "1, 2 or 3"}.` : allFound ? said + " That's everyone!" : said;
   $("g-turn").hidden = state.tf === "none"; $("g-turn").textContent = TURN_SAYS[state.tf];
-  $("g-big").hidden = has; renderChoices(); $("g-reveal").hidden = !shown; $("game").querySelector(".g-card").classList.toggle("shown", shown);
+  $("g-big").hidden = has; renderChoices(); $("game").querySelector(".g-card").classList.toggle("asking", has && !shown); $("g-reveal").hidden = !shown; $("game").querySelector(".g-card").classList.toggle("shown", shown);
   if (shown) {
     $("g-num").textContent = `It's drawing ${idx(p.id) + 1}!`;
     $("g-name").hidden = !p.name; if (p.name) $("g-name").src = p.name;
@@ -1253,6 +1262,7 @@ function renderGame() {
   $("g-count").textContent = `${game.found.size} of ${pool.length} drawings played · ${game.firstTry} right the first time`;
 }
 function gameLights() {
+  drawChoices(performance.now());
   const on = state.playing && state.piece === game.cur && state.col >= 0 ? Math.floor(state.col * LIGHTS / COLS) : -1;
   $("g-lights").querySelectorAll("i").forEach((el, c) => el.classList.toggle("on", c === on));
 }
