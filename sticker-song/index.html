@@ -48,6 +48,36 @@ header.top h1 { margin: 0; font-family: var(--font-display); font-weight: 600; f
 .cambtns button { font-family: var(--font-display); font-weight: 600; font-size: 17px; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; background: #fff; color: var(--ink); }
 .cambtns button.primary { background: var(--accent); color: #fff; }
 
+/* turn it around */
+.turns { position: absolute; z-index: 6; top: 10px; right: max(12px, env(safe-area-inset-right, 0px)); display: flex; gap: 4px; padding: 4px; background: #fff; border: 1px solid var(--edge); border-radius: 999px; box-shadow: 0 4px 16px rgba(38,48,59,.08); }
+.turns button { font-family: var(--font-display); font-weight: 600; font-size: 14px; color: var(--ink); border: 0; background: transparent; border-radius: 999px; height: 36px; padding: 0 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
+.turns button:hover { background: var(--hover); }
+.turns button[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.turns svg { width: 18px; height: 18px; fill: currentColor; }
+
+/* the guessing game */
+#game { position: absolute; inset: 0; z-index: 5; background: #fff7fb; display: flex; padding: 56px 16px 16px; overflow: auto; }
+.g-card { margin: auto; display: grid; justify-items: center; gap: 14px; text-align: center; max-width: 760px; width: 100%; }
+.g-card h2 { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: clamp(30px, 5vw, 46px); color: var(--accent-dark); }
+.g-msg { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: clamp(18px, 2.6vw, 24px); color: var(--ink); text-wrap: balance; }
+.g-turn { margin: 0; font-family: var(--font-display); font-weight: 600; font-size: 17px; color: #fff; background: var(--ink); padding: 4px 14px; border-radius: 999px; }
+.g-big { font-family: var(--font-display); font-weight: 700; font-size: clamp(80px, 16vh, 150px); line-height: 1; color: var(--accent); }
+.g-lights { display: flex; gap: 12px; }
+.g-lights i { width: 26px; height: 26px; border-radius: 50%; background: #f3d3e1; transition: transform .1s, background .1s; }
+.g-lights i.on { background: var(--accent); transform: scale(1.3); }
+.g-reveal { display: grid; justify-items: center; gap: 10px; }
+.g-reveal img { height: 64px; width: auto; border: 1px solid var(--edge); border-radius: 8px; background: #fff; }
+.g-reveal .g-num { font-family: var(--font-display); font-weight: 600; font-size: 26px; }
+.g-card.shown h2 { display: none; }
+#game #g-grid { width: min(400px, 80vw); height: min(170px, 24vh); background: #fff; border: 1px solid var(--edge); border-radius: 12px; }
+.g-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.g-btns button { font-family: var(--font-display); font-weight: 600; font-size: 20px; border-radius: 999px; padding: 14px 26px; border: 2px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
+.g-btns button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.g-count { margin: 0; color: var(--ink-soft); font-size: 15px; }
+.g-end { font-family: var(--font-display); font-weight: 600; font-size: 15px; border: 0; background: none; color: var(--ink-soft); text-decoration: underline; cursor: pointer; padding: 6px; }
+.card.mystery .nm img, .card.mystery .nm span, .card.mystery canvas { visibility: hidden; }
+.card.mystery::after { content: "?"; position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: 44px; color: var(--accent); }
+
 /* the line-up */
 .strip { position: fixed; left: 0; right: 0; bottom: var(--dock); height: var(--stripH); background: var(--strip); border-top: 1px solid var(--edge); display: flex; align-items: center; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); scrollbar-width: thin; }
 .card { flex: none; position: relative; width: 150px; height: 98px; border-radius: 14px; background: #fff; border: 2px solid var(--edge); display: grid; grid-template-rows: 34px 1fr; overflow: hidden; cursor: grab; touch-action: pan-x; }
@@ -107,6 +137,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .toast.show { opacity: 1; }
 video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
 #print-area { display: none; }
+@media (max-width: 1400px) { .dock .minor .label { display: none; } }
+@media (max-width: 900px) { .turns .label { display: none; } }
 @media (max-width: 760px) { .dock .label, .dock .small { display: none; } .dock .tempo input { width: 70px; } .dock button { padding: 0 10px; } }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 @page { size: landscape; margin: 8mm; }
@@ -122,6 +154,25 @@ video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-eve
 <header class="top"><h1>STICKER SONG</h1></header>
 <div id="stage">
   <canvas id="canvas"></canvas>
+  <div class="turns" id="turns" role="group" aria-label="Turn the music around">
+    <button data-tf="none" aria-pressed="true" title="Play pieces as they were written">Normal</button>
+    <button data-tf="back" aria-pressed="false" title="Play right to left (B)"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg><span class="label">Backwards</span></button>
+    <button data-tf="flip" aria-pressed="false" title="High notes become low notes (U)"><svg viewBox="0 0 24 24"><path d="M7 4 3 8h3v8h2V8h3L7 4zm10 16 4-4h-3V8h-2v8h-3l4 4z"/></svg><span class="label">Upside down</span></button>
+    <button data-tf="both" aria-pressed="false" title="Backwards and upside down">Both</button>
+  </div>
+  <div id="game" hidden>
+    <div class="g-card">
+      <h2>Whose is it?</h2>
+      <p class="g-msg" id="g-msg"></p>
+      <p class="g-turn" id="g-turn" hidden></p>
+      <div class="g-big" id="g-big" aria-hidden="true">?</div>
+      <div class="g-reveal" id="g-reveal" hidden><span class="g-num" id="g-num"></span><img id="g-name" alt="The name written on the sheet"><canvas id="g-grid"></canvas></div>
+      <div class="g-lights" id="g-lights" aria-hidden="true"></div>
+      <div class="g-btns"><button id="g-again">Play it again</button><button class="primary" id="g-show">Show whose it is</button><button class="primary" id="g-next">Play a mystery piece</button></div>
+      <p class="g-count" id="g-count"></p>
+      <button class="g-end" id="g-end">Stop the game</button>
+    </div>
+  </div>
   <div id="camwrap" hidden>
     <canvas id="camview"></canvas>
     <div class="camstatus"><div class="msg" id="cam-msg" role="status" aria-live="polite">Starting the camera…</div><div class="bar" id="cam-bar" hidden><i id="cam-fill"></i></div></div>
@@ -136,9 +187,11 @@ video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-eve
   <div class="tempo"><label for="tempo">Tempo</label><input type="range" id="tempo" min="50" max="180" step="1"><span id="tempo-val">100</span></div>
   <div class="grow"></div>
   <button id="btn-scan" aria-pressed="false" title="Scan sheets with the camera (S)"><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg><span class="label">Scan</span></button>
-  <button id="btn-print" title="Print the sticker sheet"><svg viewBox="0 0 24 24"><path d="M6 2h12v5H6zM4 8h16a2 2 0 0 1 2 2v6h-4v4H6v-4H2v-6a2 2 0 0 1 2-2zm4 7v3h8v-3z"/></svg><span class="label">Print sheets</span></button>
-  <button id="btn-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0 1 20.48 16l2.37-.78A10.5 10.5 0 0 0 12.5 8z"/></svg><span class="label">Undo</span></button>
-  <button id="btn-settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L14.9 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.9h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13zM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg><span class="label">Settings</span></button>
+  <button id="btn-game" aria-pressed="false" title="Guessing game: whose piece is it? (G)"><svg viewBox="0 0 24 24"><path d="M11 18h2v-2h-2v2zm1-16a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zm0-14a4 4 0 0 0-4 4h2a2 2 0 1 1 4 0c0 2-3 1.75-3 5h2c0-2.25 3-2.5 3-5a4 4 0 0 0-4-4z"/></svg><span class="label">Whose is it?</span></button>
+  <button id="btn-save" title="Save the whole line-up as a sound file"><svg viewBox="0 0 24 24"><path d="M11 3h2v9.2l3.3-3.3 1.4 1.4L12 16l-5.7-5.7 1.4-1.4 3.3 3.3V3zM4 18h16v2H4z"/></svg><span class="label">Save song</span></button>
+  <button class="minor" id="btn-print" title="Print the sticker sheet"><svg viewBox="0 0 24 24"><path d="M6 2h12v5H6zM4 8h16a2 2 0 0 1 2 2v6h-4v4H6v-4H2v-6a2 2 0 0 1 2-2zm4 7v3h8v-3z"/></svg><span class="label">Print sheets</span></button>
+  <button class="minor" id="btn-undo" title="Undo (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M12.5 8c-2.65 0-5.05 1-6.9 2.6L2 7v9h9l-3.62-3.62A7.95 7.95 0 0 1 20.48 16l2.37-.78A10.5 10.5 0 0 0 12.5 8z"/></svg><span class="label">Undo</span></button>
+  <button class="minor" id="btn-settings" title="Settings"><svg viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 0 0-1.7-1L14.9 3h-4l-.4 2.9a7.4 7.4 0 0 0-1.7 1l-2.5-1-2 3.5L6.4 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 0 0 1.7 1l.4 2.9h4l.4-2.9a7.4 7.4 0 0 0 1.7-1l2.5 1 2-3.5L19.4 13zM12.9 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg><span class="label">Settings</span></button>
   <button id="btn-clear" title="Remove every piece"><span>Clear</span></button>
   <button id="btn-full" title="Full screen (F)" aria-label="Full screen"><svg viewBox="0 0 24 24" id="full-icon"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
 </div>
@@ -385,8 +438,10 @@ function buildAudio() {
   BUS = new Tone.Gain(1).connect(master);
   const rev = new Tone.Reverb({ decay: 2, wet: 1 }); rev.connect(master);
   const send = new Tone.Gain(.15).connect(rev); BUS.connect(send);
-  FX = { master };
+  FX = { master, rev };
 }
+/* Forget every sound maker, so the next sound builds fresh ones (after a recording, which uses its own audio). */
+function resetAudio() { FX = null; Object.keys(instCache).forEach(k => delete instCache[k]); Object.keys(kitCache).forEach(k => delete kitCache[k]); }
 function ensureAudio() {
   if (typeof Tone === "undefined") { toast("The sound library didn't load. Check the internet connection and reload."); return Promise.resolve(false); }
   try { buildAudio(); } catch (e) { console.warn(e); return Promise.resolve(false); }
@@ -401,47 +456,67 @@ function drumKit(id) { if (!kitCache[id]) { try { kitCache[id] = DRUM_KITS[id].m
 const stepSeconds = () => 60 / S.tempo / S.split;
 function rowMidi(r) { const steps = SCALES[S.scale].steps; return 12 * (S.octave + 1) + KEYS.indexOf(S.key) + steps[ROWS_MELODY - 1 - r]; }
 const noteName = m => KEYS[m % 12] + (Math.floor(m / 12) - 1);
-function playCell(piece, r, c, time) {
-  const ch = piece.cells[r * COLS + c]; if (ch === ".") return;
+/* Turn it around: Backwards swaps left and right, Upside down swaps high and low notes (drums stay put).
+   Each turn undoes itself, so the same function maps a square on screen to the square on the sheet. */
+const TURNS = { none: "Normal", back: "Backwards", flip: "Upside down", both: "Both" };
+const TURN_SAYS = { none: "", back: "It's playing backwards!", flip: "It's playing upside down!", both: "It's playing backwards and upside down!" };
+function turnRC(r, c, tf) {
+  const back = tf === "back" || tf === "both", flip = tf === "flip" || tf === "both";
+  return [flip && r < ROWS_MELODY ? ROWS_MELODY - 1 - r : r, back ? COLS - 1 - c : c];
+}
+function view(p) {                                            // the piece as it sounds and shows right now
+  if (state.tf === "none") return p.cells;
+  let o = ""; for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) { const [rr, cc] = turnRC(r, c, state.tf); o += p.cells[rr * COLS + cc]; }
+  return o;
+}
+function playCell(cells, r, c, time) {
+  const ch = cells[r * COLS + c]; if (ch === ".") return;
   try {
     if (r < ROWS_MELODY) inst(S[ch])(noteName(rowMidi(r)), .75, .5, time, stepSeconds() * .95);
     else { const f = drumKit(S.kit)[DRUM_ROWS[r - ROWS_MELODY].key]; if (f) f(time, .9); }
   } catch (e) {}
 }
-function playColumn(piece, c, time) { for (let r = 0; r < NROWS; r++) playCell(piece, r, c, time); }
+function playColumn(cells, c, time) { for (let r = 0; r < NROWS; r++) playCell(cells, r, c, time); }
 function previewPiece(piece) {
-  ensureAudio().then(ok => { if (!ok || state.playing) return; const t0 = Tone.now() + .05; for (let c = 0; c < COLS; c++) playColumn(piece, c, t0 + c * stepSeconds()); });
+  if (!piece || game.on) return;
+  ensureAudio().then(ok => { if (!ok || state.playing) return; const cells = view(piece), t0 = Tone.now() + .05; for (let c = 0; c < COLS; c++) playColumn(cells, c, t0 + c * stepSeconds()); });
 }
 function chime() { ensureAudio().then(ok => { if (!ok) return; const t = Tone.now() + .02; try { inst("glock")("E5", .5, .5, t, .2); inst("glock")("A5", .5, .5, t + .09, .2); } catch (e) {} }); }
 
 /* ---------- playing the line-up ---------- */
-const state = { playing: false, step: 0, piece: null, col: -1, bumps: {}, scanning: false };
+const state = { playing: false, step: 0, piece: null, col: -1, bumps: {}, scanning: false, tf: "none", list: null };
+const game = { on: false, cur: null, shown: false, found: new Set() };
 function applyTransport() {
   if (typeof Tone === "undefined" || !FX) return;
   const T = Tone.Transport; T.cancel(0); T.bpm.value = S.tempo; T.loop = false;
   const stepTicks = Math.round(Tone.Time("4n").toTicks() / S.split);
   T.scheduleRepeat(time => {
     const n = pieces.length; if (!n) return;
-    let pi, c;
-    if (S.repeat === "one") { pi = Math.max(0, idx(selId)); c = state.step % COLS; }
+    let piece, c;
+    if (state.list) {                                         // a chosen list of pieces, played once (the guessing game)
+      const bar = Math.floor(state.step / COLS);
+      if (bar >= state.list.length) { Tone.Draw.schedule(() => setPlaying(false), time); return; }
+      piece = pieces.find(p => p.id === state.list[bar]); c = state.step % COLS;
+      if (!piece) { state.step++; return; }
+    } else if (S.repeat === "one") { piece = pieces[Math.max(0, idx(selId))]; c = state.step % COLS; }
     else {
       const total = n * COLS;
       if (S.repeat === "once" && state.step >= total) { Tone.Draw.schedule(() => setPlaying(false), time); return; }
-      const st = state.step % total; pi = Math.floor(st / COLS); c = st % COLS;
+      const st = state.step % total; piece = pieces[Math.floor(st / COLS)]; c = st % COLS;
     }
     state.step++;
-    const piece = pieces[pi]; playColumn(piece, c, time);
+    const cells = view(piece); playColumn(cells, c, time);
     Tone.Draw.schedule(() => {
       state.piece = piece.id; state.col = c;
-      if (!state.scanning && selId !== piece.id && S.repeat !== "one") { selId = piece.id; markStrip(true); }
-      const now = performance.now(); for (let r = 0; r < NROWS; r++) if (piece.cells[r * COLS + c] !== ".") state.bumps[r * COLS + c] = now;
+      if (!state.scanning && !game.on && selId !== piece.id && S.repeat !== "one") { selId = piece.id; markStrip(true); }
+      const now = performance.now(); for (let r = 0; r < NROWS; r++) if (cells[r * COLS + c] !== ".") state.bumps[r * COLS + c] = now;
       markStrip(false);
     }, time);
   }, stepTicks + "i", 0);
 }
-function setPlaying(on) {
-  state.playing = on;
-  if (FX) { Tone.Transport.stop(); if (on) { applyTransport(); state.step = S.repeat === "one" ? 0 : Math.max(0, idx(selId)) * COLS; Tone.Transport.position = 0; Tone.Transport.start("+0.05"); } }
+function setPlaying(on, list) {
+  state.playing = on; state.list = on && list ? list : null;
+  if (FX) { Tone.Transport.stop(); if (on) { applyTransport(); state.step = state.list || S.repeat === "one" ? 0 : Math.max(0, idx(selId)) * COLS; Tone.Transport.position = 0; Tone.Transport.start("+0.05"); } }
   if (!on) { state.piece = null; state.col = -1; }
   $("play-icon").innerHTML = on ? '<path d="M7 5h4v14H7zM13 5h4v14h-4z"/>' : '<path d="M8 5v14l11-7z"/>';
   $("btn-play").setAttribute("aria-label", on ? "Stop" : "Play");
@@ -662,7 +737,8 @@ const camview = $("camview"), cctx = camview.getContext("2d");
 const scan = { stream: null, res: null, img: null, k: 1, last: "", same: 0, armed: true, lostSince: 0, lastRead: 0, lastAdded: null, flash: 0 };
 async function startScan() {
   if (state.scanning) return;
-  state.scanning = true; $("camwrap").hidden = false; $("btn-scan").setAttribute("aria-pressed", "true");
+  endGame();
+  state.scanning = true; $("camwrap").hidden = false; $("turns").hidden = true; $("btn-scan").setAttribute("aria-pressed", "true");
   camMsg("Starting the camera…"); ensureAudio();
   try {
     const video_ = { width: { ideal: 1280 }, height: { ideal: 720 } };
@@ -675,7 +751,7 @@ async function startScan() {
   } catch (e) { camMsg(cameraMessage(e)); }
 }
 function stopTracks() { if (scan.stream) scan.stream.getTracks().forEach(t => t.stop()); scan.stream = null; video.srcObject = null; }
-function stopScan() { state.scanning = false; stopTracks(); $("camwrap").hidden = true; $("btn-scan").setAttribute("aria-pressed", "false"); renderStrip(); }
+function stopScan() { state.scanning = false; stopTracks(); $("camwrap").hidden = true; $("turns").hidden = false; $("btn-scan").setAttribute("aria-pressed", "false"); renderStrip(); }
 function cameraMessage(e) {
   if (!navigator.mediaDevices) return "This page can't use the camera here. Open it from the class website address.";
   if (e.name === "NotAllowedError") return "The camera is blocked. Click the camera icon in the address bar, choose Allow, then press Scan again.";
@@ -803,9 +879,9 @@ function drawGrid(now) {
     for (let c = 0; c <= COLS; c++) { const x = Math.round(G.x0 + c * G.colW) + .5; ctx.strokeStyle = c % S.split ? "#e3e8ee" : "#b9c7d6"; ctx.lineWidth = c % S.split ? 1 : 2; ctx.beginPath(); ctx.moveTo(x, rowY(a)); ctx.lineTo(x, rowY(b - 1) + G.rowH); ctx.stroke(); }
   });
   // stickers
-  const rad = Math.min(G.colW, G.rowH) * .38;
+  const rad = Math.min(G.colW, G.rowH) * .38, cells = view(p);
   for (let r = 0; r < NROWS; r++) for (let c = 0; c < COLS; c++) {
-    const ch = p.cells[r * COLS + c], x = G.x0 + (c + .5) * G.colW, y = rowY(r) + G.rowH / 2;
+    const ch = cells[r * COLS + c], x = G.x0 + (c + .5) * G.colW, y = rowY(r) + G.rowH / 2;
     if (ch === ".") { ctx.setLineDash([3, 4]); ctx.strokeStyle = "#d5dbe2"; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, rad, 0, 7); ctx.stroke(); ctx.setLineDash([]); continue; }
     const t = playingHere ? now - (state.bumps[r * COLS + c] || -1e9) : 1e9, b = t < 220 ? Math.sin(t / 220 * Math.PI) : 0;
     ctx.fillStyle = STICKERS[ch].fill; ctx.beginPath(); ctx.arc(x, y, rad * (1 + .18 * b), 0, 7); ctx.fill();
@@ -838,24 +914,24 @@ canvas.addEventListener("pointerdown", e => {
   const p = sel(); if (!p) return;
   const rc = canvas.getBoundingClientRect(), cell = cellAt(e.clientX - rc.left, e.clientY - rc.top); if (!cell) return;
   e.preventDefault(); snapshot();
-  const i = cell.r * COLS + cell.c, order = [".", ...STICKER_ORDER], next = order[(order.indexOf(p.cells[i]) + 1) % order.length];
+  const [sr, sc] = turnRC(cell.r, cell.c, state.tf), i = sr * COLS + sc, order = [".", ...STICKER_ORDER], next = order[(order.indexOf(p.cells[i]) + 1) % order.length];
   p.cells = p.cells.slice(0, i) + next + p.cells.slice(i + 1); persist(); drawMini(p);
-  if (next !== ".") ensureAudio().then(ok => ok && playCell(p, cell.r, cell.c, Tone.now() + .02));
+  if (next !== ".") ensureAudio().then(ok => ok && playCell(view(p), cell.r, cell.c, Tone.now() + .02));
 });
 
 /* =====================================================================
    THE LINE-UP STRIP (tap to pick, drag to move)
    ===================================================================== */
 const strip = $("strip");
-function drawMini(p) {
-  const cv = strip.querySelector(`.card[data-id="${p.id}"] canvas`); if (!cv) return;
+function drawMini(p) { const cv = strip.querySelector(`.card[data-id="${p.id}"] canvas`); if (cv) drawDots(cv, p.cells); }
+function drawDots(cv, cells) {                                // a small picture of a sheet, for cards and the game
   const r = cv.getBoundingClientRect(), dpr = 2; if (!r.width) return;
   cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr);
   const g = cv.getContext("2d"); g.scale(dpr, dpr);
-  const pw = 8, ph = 5, cw = (r.width - pw * 2) / COLS, chh = (r.height - ph * 2 - 3) / NROWS, rad = Math.min(cw, chh) * .42;
+  const gap = r.height / 30, pw = 8, ph = 5, cw = (r.width - pw * 2) / COLS, chh = (r.height - ph * 2 - gap) / NROWS, rad = Math.min(cw, chh) * .42;
   for (let rr = 0; rr < NROWS; rr++) for (let c = 0; c < COLS; c++) {
-    const ch = p.cells[rr * COLS + c], x = pw + (c + .5) * cw, y = ph + (rr + .5) * chh + (rr >= ROWS_MELODY ? 3 : 0);
-    g.beginPath(); g.arc(x, y, ch === "." ? 1.1 : rad, 0, 7); g.fillStyle = ch === "." ? "#cfd6dd" : STICKERS[ch].fill; g.fill();
+    const ch = cells[rr * COLS + c], x = pw + (c + .5) * cw, y = ph + (rr + .5) * chh + (rr >= ROWS_MELODY ? gap : 0);
+    g.beginPath(); g.arc(x, y, ch === "." ? Math.max(1.1, rad * .12) : rad, 0, 7); g.fillStyle = ch === "." ? "#cfd6dd" : STICKERS[ch].fill; g.fill();
   }
 }
 function renderStrip(scrollToSel) {
@@ -870,20 +946,22 @@ function renderStrip(scrollToSel) {
   add('<span><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>Scan sheets</span>', "Scan sheets with the camera", () => startScan());
   add('<span><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Empty piece</span>', "Add an empty piece to fill in by tapping", () => { snapshot(); const p = { id: nextId++, cells: ".".repeat(NCELLS), name: null }; pieces.splice(Math.max(-1, idx(selId)) + 1, 0, p); selId = p.id; persist(); if (state.scanning) stopScan(); renderStrip(true); });
   pieces.forEach(drawMini);
-  markStrip(scrollToSel);
+  markStrip(scrollToSel); renderGame();
 }
 function markStrip(scroll) {
   strip.querySelectorAll(".card").forEach(c => {
     const id = +c.dataset.id;
-    c.classList.toggle("sel", id === selId);
-    c.classList.toggle("playing", state.playing && id === state.piece);
-    c.querySelector(".prog").style.width = state.playing && id === state.piece ? ((state.col + 1) / COLS * 100) + "%" : "0";
+    const hide = game.on && !game.found.has(id), live = state.playing && id === state.piece && !hide;   // in the game, never point at the mystery piece
+    c.classList.toggle("mystery", hide);
+    c.classList.toggle("sel", id === selId && !game.on);
+    c.classList.toggle("playing", live);
+    c.querySelector(".prog").style.width = live ? ((state.col + 1) / COLS * 100) + "%" : "0";
     if (scroll && id === selId) c.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
   });
 }
 let drag = null;
 strip.addEventListener("pointerdown", e => {
-  const card = e.target.closest(".card"); if (!card || e.button > 0) return;
+  const card = e.target.closest(".card"); if (!card || e.button > 0 || game.on) return;
   if (e.target.closest(".x")) { removePiece(+card.dataset.id); return; }
   drag = { card, id: +card.dataset.id, x0: e.clientX, y0: e.clientY, pid: e.pointerId, on: false };
 });
@@ -941,6 +1019,7 @@ const REPEATS = { all: "Whole line-up", once: "Line-up once", one: "This piece" 
 function renderDock() { $("repeat-name").textContent = REPEATS[S.repeat]; $("tempo").value = S.tempo; $("tempo-val").textContent = S.tempo; }
 $("btn-play").onclick = () => {
   if (state.playing) { setPlaying(false); return; }
+  if (game.on) { game.cur ? playMystery() : nextMystery(); return; }
   if (!pieces.length) { toast("Scan some sheets first"); return; }
   ensureAudio().then(ok => { if (ok) setPlaying(true); else toast("Sound is blocked. Tap the page once, then press play again."); });
 };
@@ -966,16 +1045,21 @@ document.addEventListener("fullscreenchange", () => { $("full-icon").innerHTML =
 document.addEventListener("keydown", e => {
   if (e.target.closest && e.target.closest("select,input")) return;
   const modal = !$("settings").hidden || !$("confirm").hidden || !$("printer").hidden;
-  if (e.key === "Escape") { $("confirm").hidden = $("settings").hidden = $("printer").hidden = true; if (!modal && state.scanning) stopScan(); return; }
+  if (e.key === "Escape") { $("confirm").hidden = $("settings").hidden = $("printer").hidden = true; if (!modal && state.scanning) stopScan(); else if (!modal && game.on) endGame(); return; }
   if (modal || e.altKey) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
   if (e.ctrlKey || e.metaKey) return;
   if (e.target.closest && e.target.closest(".card")) return;
+  if (game.on && e.key === " ") { e.preventDefault(); if (state.playing) setPlaying(false); else if (game.cur && !game.shown) playMystery(); else nextMystery(); return; }
+  if (game.on && e.key === "Enter") { e.preventDefault(); showMystery(); return; }
+  if (e.key.toLowerCase() === "g") $("btn-game").click();
+  if (e.key.toLowerCase() === "b" && !state.scanning) toggleTurn("back");
+  if (e.key.toLowerCase() === "u" && !state.scanning) toggleTurn("flip");
   if (e.key === " ") { e.preventDefault(); $("btn-play").click(); }
   if (e.key === "Enter" && state.scanning) { e.preventDefault(); addScanned(); }
   if (e.key.toLowerCase() === "s") $("btn-scan").click();
   if (e.key.toLowerCase() === "f" && !$("btn-full").hidden) $("btn-full").click();
-  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && pieces.length) { const i = Math.max(0, idx(selId)) + (e.key === "ArrowLeft" ? -1 : 1); selId = pieces[Math.max(0, Math.min(pieces.length - 1, i))].id; markStrip(true); }
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && pieces.length && !game.on) { const i = Math.max(0, idx(selId)) + (e.key === "ArrowLeft" ? -1 : 1); selId = pieces[Math.max(0, Math.min(pieces.length - 1, i))].id; markStrip(true); }
 });
 async function buildSettings() {
   const B = $("settings-body"); B.innerHTML = "";
@@ -1010,14 +1094,123 @@ async function buildSettings() {
   } catch (e) {}
 }
 
+/* =====================================================================
+   WHOSE IS IT? A random piece plays with its name and grid hidden; the class guesses whose sheet it is.
+   ===================================================================== */
+const GAME_PLAYS = 2;                                         // times each mystery piece plays
+const gamePool = () => pieces.filter(p => /[ypg]/.test(p.cells));
+for (let c = 0; c < COLS; c++) $("g-lights").append(document.createElement("i"));
+function startGame() {
+  if (gamePool().length < 2) { toast("Scan at least two sheets first"); return; }
+  if (state.scanning) stopScan();
+  if (state.playing) setPlaying(false);
+  Object.assign(game, { on: true, cur: null, shown: false, found: new Set() });
+  $("game").hidden = false; $("btn-game").setAttribute("aria-pressed", "true");
+  renderGame(); markStrip(false);
+}
+function endGame() {
+  if (!game.on) return;
+  game.on = false; if (state.playing) setPlaying(false);
+  $("game").hidden = true; $("btn-game").setAttribute("aria-pressed", "false"); markStrip(true);
+}
+function playMystery() {
+  if (!game.cur) return;
+  ensureAudio().then(ok => { if (!ok) { toast("Sound is blocked. Tap the page once, then try again."); return; } if (game.on) setPlaying(true, Array(GAME_PLAYS).fill(game.cur)); });
+}
+function nextMystery() {
+  const pool = gamePool(); if (!pool.length) { endGame(); return; }
+  if (pool.every(p => game.found.has(p.id))) { game.found = new Set(); markStrip(false); }   // everyone found: a new round
+  let left = pool.filter(p => !game.found.has(p.id));
+  if (left.length > 1) left = left.filter(p => p.id !== game.cur);
+  game.cur = left[Math.floor(Math.random() * left.length)].id; game.shown = false;
+  renderGame(); playMystery();
+}
+function showMystery() {
+  if (!game.cur || game.shown) return;
+  game.shown = true; game.found.add(game.cur); renderGame(); markStrip(false); playMystery();
+}
+function renderGame() {
+  if (!game.on) return;
+  const pool = gamePool(); let p = pieces.find(q => q.id === game.cur);
+  if (!p) { game.cur = null; game.shown = false; }
+  const has = !!p, shown = has && game.shown, allFound = pool.length && pool.every(q => game.found.has(q.id));
+  $("g-msg").textContent = !has ? "Listen to a mystery piece, then guess whose sheet it is." : !shown ? "Listen… whose piece is this?" : allFound ? "That's everyone! Did you guess right?" : "Did you guess right?";
+  $("g-turn").hidden = state.tf === "none"; $("g-turn").textContent = TURN_SAYS[state.tf];
+  $("g-big").hidden = shown; $("g-reveal").hidden = !shown; $("game").querySelector(".g-card").classList.toggle("shown", shown);
+  if (shown) {
+    $("g-num").textContent = `It's piece ${idx(p.id) + 1}!`;
+    $("g-name").hidden = !p.name; if (p.name) $("g-name").src = p.name;
+    drawDots($("g-grid"), view(p));
+  }
+  $("g-again").hidden = !has; $("g-show").hidden = !has || shown; $("g-next").hidden = has && !shown;
+  $("g-next").textContent = !has ? "Play a mystery piece" : allFound ? "Start a new round" : "Next mystery piece";
+  $("g-count").textContent = `${game.found.size} of ${pool.length} pieces found`;
+}
+function gameLights() {
+  const on = state.playing && state.piece === game.cur ? state.col : -1;
+  $("g-lights").querySelectorAll("i").forEach((el, c) => el.classList.toggle("on", c === on));
+}
+$("g-next").onclick = nextMystery; $("g-again").onclick = playMystery; $("g-show").onclick = showMystery; $("g-end").onclick = endGame;
+$("btn-game").onclick = () => game.on ? endGame() : startGame();
+
+/* ---------- turn it around ---------- */
+function setTurn(tf) {
+  state.tf = tf;
+  document.querySelectorAll("#turns button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.tf === tf)));
+  renderGame();
+  if (tf !== "none" && !state.playing && !game.on) previewPiece(sel());
+}
+document.querySelectorAll("#turns button").forEach(b => b.onclick = () => setTurn(b.dataset.tf));
+function toggleTurn(part) {                                   // B and U keys add or take away one part of the turn
+  let back = state.tf === "back" || state.tf === "both", flip = state.tf === "flip" || state.tf === "both";
+  if (part === "back") back = !back; else flip = !flip;
+  setTurn(back && flip ? "both" : back ? "back" : flip ? "flip" : "none");
+}
+
+/* =====================================================================
+   SAVE SONG: record the whole line-up, once through, as a sound file
+   ===================================================================== */
+function wavBlob(buf) {
+  const chans = [buf.getChannelData(0), buf.getChannelData(buf.numberOfChannels > 1 ? 1 : 0)], n = chans[0].length, rate = buf.sampleRate;
+  let peak = 0; for (const ch of chans) for (let i = 0; i < n; i++) { const v = Math.abs(ch[i]); if (v > peak) peak = v; }
+  const gain = peak > 0 ? .9 / peak : 1, ab = new ArrayBuffer(44 + n * 4), dv = new DataView(ab);
+  const ws = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+  ws(0, "RIFF"); dv.setUint32(4, 36 + n * 4, true); ws(8, "WAVE"); ws(12, "fmt "); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 2, true);
+  dv.setUint32(24, rate, true); dv.setUint32(28, rate * 4, true); dv.setUint16(32, 4, true); dv.setUint16(34, 16, true); ws(36, "data"); dv.setUint32(40, n * 4, true);
+  for (let i = 0, o = 44; i < n; i++) for (const ch of chans) { dv.setInt16(o, Math.max(-1, Math.min(1, ch[i] * gain)) * 32767, true); o += 2; }
+  return new Blob([ab], { type: "audio/wav" });
+}
+async function saveSong() {
+  if (!pieces.length) { toast("Scan some sheets first"); return; }
+  if (typeof Tone === "undefined") { toast("The sound library didn't load. Check the internet connection and reload."); return; }
+  const btn = $("btn-save"); if (btn.disabled) return;
+  if (state.playing) setPlaying(false);
+  btn.disabled = true; toast("Making the recording…");
+  const step = stepSeconds(), list = pieces.map(view), secs = list.length * COLS * step + 2.5;
+  try {
+    const buf = await Tone.Offline(async () => {
+      resetAudio(); buildAudio();                             // fresh instruments inside the recording
+      try { await FX.rev.ready; } catch (e) {}
+      list.forEach((cells, i) => { for (let c = 0; c < COLS; c++) playColumn(cells, c, .1 + (i * COLS + c) * step); });
+    }, secs, 2, 44100);
+    const d = new Date(), name = `class-song-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.wav`;
+    const a = document.createElement("a"); a.href = URL.createObjectURL(wavBlob(buf)); a.download = name;
+    document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast(`Saved ${name} (${Math.round(secs)} seconds) to Downloads`);
+  } catch (e) { console.warn(e); toast("The recording didn't work. Please try again."); }
+  finally { resetAudio(); btn.disabled = false; }                // live sound builds itself again on the next play
+}
+$("btn-save").onclick = saveSong;
+
 /* ---------- start ---------- */
 function loop(now) {
   scanTick(now);
   if (state.scanning) drawCam(now); else drawGrid(now);
+  if (game.on) gameLights();
   requestAnimationFrame(loop);
 }
 layout(); renderDock(); renderStrip(); requestAnimationFrame(loop);
-window.stickersong = { get pieces() { return pieces; }, S, analyse, sheetSVG, homography, project, SHEET, MARKERS, cellCentre, readCells, scan, state, addScanned };
+window.stickersong = { get pieces() { return pieces; }, game, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, MARKERS, cellCentre, readCells, scan, state, addScanned };
 </script>
 </body>
 </html>
