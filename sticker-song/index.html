@@ -73,6 +73,17 @@ header.top h1 { margin: 0; font-family: var(--font-display); font-weight: 600; f
 .g-btns { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
 .g-btns button { font-family: var(--font-display); font-weight: 600; font-size: 20px; border-radius: 999px; padding: 14px 26px; border: 2px solid var(--ink); background: #fff; color: var(--ink); cursor: pointer; }
 .g-btns button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.g-choices { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; }
+.g-choices:empty { display: none; }
+.g-choice { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; width: min(232px, 28vw); min-height: 92px; padding: 10px 12px 10px 50px; border: 3px solid var(--edge); border-radius: 18px; background: #fff; color: var(--ink); cursor: pointer; font-family: var(--font-display); font-weight: 600; font-size: 22px; transition: transform .1s, border-color .1s; }
+.g-choice:hover { border-color: var(--accent); transform: translateY(-2px); }
+.g-choice b { position: absolute; left: 12px; top: 50%; translate: 0 -50%; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 18px; }
+.g-choice img { width: 100%; height: 50px; object-fit: contain; border-radius: 6px; }
+.g-choice small { font-size: 14px; color: var(--ink-soft); }
+.g-choice.wrong { opacity: .45; cursor: default; transform: none; border-color: var(--edge); animation: g-shake .35s; }
+.g-choice.wrong::after { content: "✗"; position: absolute; inset: 0; display: grid; place-items: center; font-size: 76px; color: #d33; }
+.g-choice.wrong b { background: var(--ink-soft); }
+@keyframes g-shake { 25% { translate: -8px 0; } 75% { translate: 8px 0; } }
 .g-count { margin: 0; color: var(--ink-soft); font-size: 15px; }
 .g-end { font-family: var(--font-display); font-weight: 600; font-size: 15px; border: 0; background: none; color: var(--ink-soft); text-decoration: underline; cursor: pointer; padding: 6px; }
 .card.mystery .nm img, .card.mystery .nm span, .card.mystery canvas { visibility: hidden; }
@@ -167,8 +178,9 @@ video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-eve
       <p class="g-turn" id="g-turn" hidden></p>
       <div class="g-big" id="g-big" aria-hidden="true">?</div>
       <div class="g-reveal" id="g-reveal" hidden><span class="g-num" id="g-num"></span><img id="g-name" alt="The name written on the sheet"><canvas id="g-grid"></canvas></div>
+      <div class="g-choices" id="g-choices"></div>
       <div class="g-lights" id="g-lights" aria-hidden="true"></div>
-      <div class="g-btns"><button id="g-again">Play it again</button><button class="primary" id="g-show">Show whose it is</button><button class="primary" id="g-next">Play a mystery piece</button></div>
+      <div class="g-btns"><button id="g-again">Play it again</button><button id="g-show">Show the answer</button><button class="primary" id="g-next">Play a mystery piece</button></div>
       <p class="g-count" id="g-count"></p>
       <button class="g-end" id="g-end">Stop the game</button>
     </div>
@@ -485,7 +497,7 @@ function chime() { ensureAudio().then(ok => { if (!ok) return; const t = Tone.no
 
 /* ---------- playing the line-up ---------- */
 const state = { playing: false, step: 0, piece: null, col: -1, bumps: {}, scanning: false, tf: "none", list: null };
-const game = { on: false, cur: null, shown: false, found: new Set() };
+const game = { on: false, cur: null, shown: false, found: new Set(), choices: [], wrong: new Set(), result: "", firstTry: 0 }
 function applyTransport() {
   if (typeof Tone === "undefined" || !FX) return;
   const T = Tone.Transport; T.cancel(0); T.bpm.value = S.tempo; T.loop = false;
@@ -1051,6 +1063,7 @@ document.addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey) return;
   if (e.target.closest && e.target.closest(".card")) return;
   if (game.on && e.key === " ") { e.preventDefault(); if (state.playing) setPlaying(false); else if (game.cur && !game.shown) playMystery(); else nextMystery(); return; }
+  if (game.on && /^[1-9]$/.test(e.key) && game.choices[+e.key - 1] != null && !game.shown) { pickChoice(game.choices[+e.key - 1]); return; }
   if (game.on && e.key === "Enter") { e.preventDefault(); showMystery(); return; }
   if (e.key.toLowerCase() === "g") $("btn-game").click();
   if (e.key.toLowerCase() === "b" && !state.scanning) toggleTurn("back");
@@ -1097,6 +1110,7 @@ async function buildSettings() {
 /* =====================================================================
    WHOSE IS IT? A random piece plays with its name and grid hidden; the class guesses whose sheet it is.
    ===================================================================== */
+const GAME_CHOICES = 3;                                       // answer cards for each mystery piece
 const GAME_PLAYS = 2;                                         // times each mystery piece plays
 const gamePool = () => pieces.filter(p => /[ypg]/.test(p.cells));
 for (let c = 0; c < COLS; c++) $("g-lights").append(document.createElement("i"));
@@ -1104,7 +1118,7 @@ function startGame() {
   if (gamePool().length < 2) { toast("Scan at least two sheets first"); return; }
   if (state.scanning) stopScan();
   if (state.playing) setPlaying(false);
-  Object.assign(game, { on: true, cur: null, shown: false, found: new Set() });
+  Object.assign(game, { on: true, cur: null, shown: false, found: new Set(), choices: [], wrong: new Set(), result: "", firstTry: 0 });
   $("game").hidden = false; $("btn-game").setAttribute("aria-pressed", "true");
   renderGame(); markStrip(false);
 }
@@ -1122,8 +1136,28 @@ function nextMystery() {
   if (pool.every(p => game.found.has(p.id))) { game.found = new Set(); markStrip(false); }   // everyone found: a new round
   let left = pool.filter(p => !game.found.has(p.id));
   if (left.length > 1) left = left.filter(p => p.id !== game.cur);
-  game.cur = left[Math.floor(Math.random() * left.length)].id; game.shown = false;
+  game.cur = left[Math.floor(Math.random() * left.length)].id; game.shown = false; game.wrong = new Set(); game.result = "";
+  game.choices = shuffle([game.cur, ...shuffle(pool.filter(p => p.id !== game.cur).map(p => p.id)).slice(0, GAME_CHOICES - 1)]);
   renderGame(); playMystery();
+}
+function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function pickChoice(id) {                                     // the class picks one of the answer cards
+  if (!game.cur || game.shown || game.wrong.has(id)) return;
+  if (id === game.cur) { game.result = game.wrong.size ? "right" : "first"; if (!game.wrong.size) game.firstTry++; showMystery(); return; }
+  game.wrong.add(id); renderGame();
+  $("g-msg").textContent = game.choices.length - game.wrong.size > 1 ? `Not piece ${idx(id) + 1}. Listen again and try another!` : `Not piece ${idx(id) + 1}. Only one left!`;
+}
+function renderChoices() {
+  const box = $("g-choices"); box.innerHTML = "";
+  if (!game.cur || game.shown) return;
+  game.choices.forEach((id, k) => {
+    const p = pieces.find(q => q.id === id); if (!p) return;
+    const b = document.createElement("button"); b.className = "g-choice" + (game.wrong.has(id) ? " wrong" : "");
+    b.innerHTML = `<b>${k + 1}</b>` + (p.name ? `<img alt=""><small>Piece ${idx(id) + 1}</small>` : `<span>Piece ${idx(id) + 1}</span>`);
+    if (p.name) b.querySelector("img").src = p.name;
+    b.setAttribute("aria-label", `Answer ${k + 1}: piece ${idx(id) + 1}`); b.disabled = game.wrong.has(id);
+    b.onclick = () => pickChoice(id); box.append(b);
+  });
 }
 function showMystery() {
   if (!game.cur || game.shown) return;
@@ -1134,9 +1168,10 @@ function renderGame() {
   const pool = gamePool(); let p = pieces.find(q => q.id === game.cur);
   if (!p) { game.cur = null; game.shown = false; }
   const has = !!p, shown = has && game.shown, allFound = pool.length && pool.every(q => game.found.has(q.id));
-  $("g-msg").textContent = !has ? "Listen to a mystery piece, then guess whose sheet it is." : !shown ? "Listen… whose piece is this?" : allFound ? "That's everyone! Did you guess right?" : "Did you guess right?";
+  const said = game.result === "first" ? "Yes! Right the first time!" : game.result === "right" ? "Yes, you got it!" : "Here's whose it was.";
+  $("g-msg").textContent = !has ? "Listen to a mystery piece, then guess whose sheet it is." : !shown ? `Listen… whose piece is this? Pick ${game.choices.length === 2 ? "1 or 2" : "1, 2 or 3"}.` : allFound ? said + " That's everyone!" : said;
   $("g-turn").hidden = state.tf === "none"; $("g-turn").textContent = TURN_SAYS[state.tf];
-  $("g-big").hidden = shown; $("g-reveal").hidden = !shown; $("game").querySelector(".g-card").classList.toggle("shown", shown);
+  $("g-big").hidden = has; renderChoices(); $("g-reveal").hidden = !shown; $("game").querySelector(".g-card").classList.toggle("shown", shown);
   if (shown) {
     $("g-num").textContent = `It's piece ${idx(p.id) + 1}!`;
     $("g-name").hidden = !p.name; if (p.name) $("g-name").src = p.name;
@@ -1144,7 +1179,7 @@ function renderGame() {
   }
   $("g-again").hidden = !has; $("g-show").hidden = !has || shown; $("g-next").hidden = has && !shown;
   $("g-next").textContent = !has ? "Play a mystery piece" : allFound ? "Start a new round" : "Next mystery piece";
-  $("g-count").textContent = `${game.found.size} of ${pool.length} pieces found`;
+  $("g-count").textContent = `${game.found.size} of ${pool.length} pieces played · ${game.firstTry} right the first time`;
 }
 function gameLights() {
   const on = state.playing && state.piece === game.cur ? state.col : -1;
@@ -1210,7 +1245,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 layout(); renderDock(); renderStrip(); requestAnimationFrame(loop);
-window.stickersong = { get pieces() { return pieces; }, game, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, MARKERS, cellCentre, readCells, scan, state, addScanned };
+window.stickersong = { get pieces() { return pieces; }, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, MARKERS, cellCentre, readCells, scan, state, addScanned };
 </script>
 </body>
 </html>
