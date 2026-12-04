@@ -48,6 +48,11 @@ header.top h1 { margin: 0; font-family: var(--font-display); font-weight: 600; f
 .cambtns button { font-family: var(--font-display); font-weight: 600; font-size: 17px; border: 0; border-radius: 999px; padding: 12px 22px; cursor: pointer; background: #fff; color: var(--ink); }
 .cambtns button.primary { background: var(--accent); color: #fff; }
 
+/* the instruments of the selected drawing, under the picture: tap to change */
+.instbar { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); display: flex; gap: 6px; flex-wrap: nowrap; max-width: calc(100% - 16px); overflow-x: auto; }
+.instbar button { font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink-soft); border: 1px solid var(--edge); background: #fff; border-radius: 999px; height: 36px; padding: 0 14px; cursor: pointer; flex: none; }
+.instbar button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
 /* turn it around */
 .turns { position: absolute; z-index: 6; top: 10px; right: max(12px, env(safe-area-inset-right, 0px)); display: flex; gap: 4px; padding: 4px; background: #fff; border: 1px solid var(--edge); border-radius: 999px; box-shadow: 0 4px 16px rgba(38,48,59,.08); }
 .turns button { font-family: var(--font-display); font-weight: 600; font-size: 14px; color: var(--ink); border: 0; background: transparent; border-radius: 999px; height: 36px; padding: 0 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; }
@@ -166,6 +171,7 @@ video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-eve
 <header class="top"><h1>DRAW A SONG</h1></header>
 <div id="stage">
   <canvas id="canvas"></canvas>
+  <div class="instbar" id="instbar" role="group" aria-label="Instruments for this drawing"></div>
   <div class="turns" id="turns" role="group" aria-label="Turn the music around">
     <button data-tf="none" aria-pressed="true" title="Play drawings as they were drawn">Original</button>
     <button data-tf="back" aria-pressed="false" title="Retrograde: play the drawing backwards, right to left (B)"><svg viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></svg><span class="label">Retrograde</span></button>
@@ -219,7 +225,7 @@ video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-eve
 <div class="modal-back" id="printer" hidden>
   <div class="modal wide" role="dialog" aria-modal="true" aria-labelledby="print-title">
     <h2 id="print-title">Print the drawing sheet</h2>
-    <p>Print one for each student on plain white paper, in colour or black and white. Students draw anything inside the big box with felt-tip markers (pencil and light crayon are too faint for the camera) and write their name on the line. The music plays the drawing from left to right: high on the page is a high note, low is a low note. The key at the top shows what each marker colour plays now; change it in Settings before you print if you like.</p>
+    <p>Print one for each student on plain white paper, in colour or black and white. Students draw anything inside the big box with a dark pen or marker (for pencil, choose Pencil in Settings), write their name on the line, and fill in the circle next to each instrument they want. If they fill in none it plays piano; if they fill in all of them it plays them all. The music plays the drawing from left to right: high on the page is a high note, low is a low note.</p>
     <div class="sheet-prev" id="sheet-prev"></div>
     <p>When you scan, hold the sheet by the middle of its edges so your fingers stay off the four black corner squares.</p>
     <div class="row"><button id="print-close">Close</button><button class="primary" id="print-go">Print</button></div>
@@ -377,11 +383,24 @@ const INKS = {
 };
 const INK_ORDER = ["k", "r", "y", "g", "b"];
 
+/* The instrument bubbles on the sheet, top to bottom. A drawing plays every instrument filled in; none filled in means piano. */
+const INSTR = [
+  { id: "piano",   label: "Piano" },
+  { id: "marimba", label: "Xylophone" },
+  { id: "glock",   label: "Bells" },
+  { id: "guitar",  label: "Guitar" },
+  { id: "ooh",     label: "Singing" },
+  { id: "strings", label: "Violin" },
+];
+const DEFAULT_INSTS = ["piano"];
+const bubbleAt = i => [SHEET.inst.x, SHEET.inst.y0 + i * SHEET.inst.gap];
+
 const DEFAULTS = {
-  k: "piano", r: "ooh", y: "glock", g: "marimba", b: "strings",   // what each colour plays (ids from INSTRUMENTS)
   key: "C", octave: 3,                        // the bottom of the box is this note
   tempo: 110, split: 2,                       // split 2: each step is half a beat
   repeat: "all",                              // all | once | one
+  pen: "pen",                                 // pen | pencil (pencil makes the camera more sensitive)
+  slide: false,                               // true: one sliding sound that follows each line, instead of the instruments
   mirror: true, autoAdd: true, playOnScan: true, camera: "",
 };
 
@@ -389,7 +408,8 @@ const DEFAULTS = {
    The scanner finds the four black corner squares and reads the drawing box from these numbers. */
 const SHEET = {
   w: 260, h: 185, marker: 15, hole: 6,        // corner squares; the top-left one has a hole so we know which way is up
-  box: { x: 24, y: 22, w: 212, h: 146 },      // the drawing box
+  box: { x: 24, y: 22, w: 180, h: 146 },      // the drawing box
+  inst: { x: 217, y0: 41, gap: 21.5, r: 4.4 },  // the instrument bubbles, top to bottom (centres)
   inset: 2.5,                                 // stay this far inside the box's printed edge when reading
   name: { x: 84, y: 1, w: 96, h: 15 },        // the name line, photographed for the line-up
 };
@@ -417,13 +437,13 @@ const VISION = {
 function load(key, fallback) { try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; } catch (e) { return fallback; } }
 function save(key, v) { try { localStorage.setItem(key, JSON.stringify(v)); return true; } catch (e) { return false; } }
 const S = Object.assign({}, DEFAULTS, load("drawsong-settings", {}));
-INK_ORDER.forEach(k => { if (!INSTRUMENTS[S[k]]) S[k] = DEFAULTS[k]; });
 const saveSettings = () => save("drawsong-settings", S);
 
 const validCells = s => typeof s === "string" && s.length === NCELLS && /^[.krygb]+$/.test(s);
 let pieces = (load("drawsong-pieces", []) || []).filter(p => p && validCells(p.cells) && typeof p.pic === "string");
 let nextId = pieces.reduce((m, p) => Math.max(m, p.id || 0), 0) + 1;
-pieces.forEach(p => { if (!p.id) p.id = nextId++; });
+pieces.forEach(p => { if (!p.id) p.id = nextId++; p.insts = cleanInsts(p.insts); });
+function cleanInsts(a) { const ok = Array.isArray(a) ? a.filter(id => INSTR.some(i => i.id === id)) : []; return ok.length ? ok : DEFAULT_INSTS.slice(); }
 let selId = pieces.length ? pieces[0].id : null;
 const history = [];
 const $ = id => document.getElementById(id);
@@ -432,6 +452,7 @@ const idx = id => pieces.findIndex(p => p.id === id);
 function persist() { if (!save("drawsong-pieces", pieces)) toast("This browser is full and would not save the line-up. Remove some drawings."); }
 function snapshot() { history.push(JSON.stringify({ pieces, selId })); if (history.length > 15) history.shift(); }
 function undo() {
+  instbarKey = "";
   const h = history.pop(); if (!h) { toast("Nothing to undo"); return; }
   const o = JSON.parse(h); pieces = o.pieces; selId = o.selId; if (!sel()) selId = pieces.length ? pieces[0].id : null;
   persist(); renderStrip();
@@ -451,7 +472,7 @@ function buildAudio() {
   FX = { master, rev };
 }
 /* Forget every sound maker, so the next sound builds fresh ones (after a recording, which uses its own audio). */
-function resetAudio() { FX = null; Object.keys(instCache).forEach(k => delete instCache[k]); }
+function resetAudio() { FX = null; slidePool = null; Object.keys(instCache).forEach(k => delete instCache[k]); }
 function ensureAudio() {
   if (typeof Tone === "undefined") { toast("The sound library didn't load. Check the internet connection and reload."); return Promise.resolve(false); }
   try { buildAudio(); } catch (e) { console.warn(e); return Promise.resolve(false); }
@@ -491,10 +512,42 @@ function onsets(cells, c) {
   }
   return out;
 }
-function playColumn(cells, c, time) {
+function playColumn(cells, c, time, insts) {
+  insts = insts && insts.length ? insts : DEFAULT_INSTS;
+  if (S.slide) { playGlides(cells, c, time); return; }
   const on = onsets(cells, c); if (!on.length) return;
-  const v = .78 / Math.sqrt(Math.max(1, on.length * .7)), step = stepSeconds();
-  on.forEach(({ r, ch, len }) => { try { inst(S[ch])(noteName(rowMidi(r)), v, .5, time, Math.min(len * step, 4) * .95); } catch (e) {} });
+  const v = .78 / Math.sqrt(Math.max(1, on.length * .7)) / Math.sqrt(insts.length), step = stepSeconds();
+  on.forEach(({ r, len }) => insts.forEach(id => { try { inst(id)(noteName(rowMidi(r)), v, .5, time, Math.min(len * step, 4) * .95); } catch (e) {} }));
+}
+/* Smooth slide: follow each line from step to step and bend one sound along it. */
+const glideCache = new Map();
+function glides(cells) {
+  if (glideCache.has(cells)) return glideCache.get(cells);
+  const byStart = Array.from({ length: COLS }, () => []); let active = [];
+  for (let c = 0; c < COLS; c++) {
+    const rows = []; for (let r = 0; r < ROWS; r++) if (cells[r * COLS + c] !== ".") rows.push(r);
+    const used = new Set(), next = [];
+    for (const g of active) {                                   // carry on the nearest line, two notes away at most
+      let best = -1, bd = 3; for (const r of rows) if (!used.has(r) && Math.abs(r - g.last) < bd) { bd = Math.abs(r - g.last); best = r; }
+      if (best >= 0) { used.add(best); g.rows.push(best); g.last = best; next.push(g); }
+    }
+    for (const r of rows) if (!used.has(r)) { const g = { rows: [r], last: r }; byStart[c].push(g); next.push(g); }
+    active = next;
+  }
+  if (glideCache.size > 200) glideCache.clear();
+  glideCache.set(cells, byStart); return byStart;
+}
+let slidePool = null;
+function slideVoice() { if (!slidePool) slidePool = sweeper(12, { oscillator: { type: "triangle" }, envelope: { attack: .04, decay: .1, sustain: .85, release: .3 } }, -9); return slidePool(); }
+function playGlides(cells, c, time) {
+  const gs = glides(cells)[c]; if (!gs.length) return;
+  const step = stepSeconds(), v = .75 / Math.sqrt(Math.max(1, gs.length * .7));
+  gs.forEach(g => { try {
+    const s = slideVoice(), f = k => Tone.Frequency(rowMidi(g.rows[k]), "midi").toFrequency();
+    s.triggerAttack(f(0), time, v);
+    for (let k = 1; k < g.rows.length; k++) s.frequency.linearRampToValueAtTime(f(k), time + k * step);
+    s.triggerRelease(time + g.rows.length * step);
+  } catch (e) {} });
 }
 function previewPiece(piece) {
   if (!piece || game.on) return;
@@ -524,11 +577,11 @@ function applyTransport() {
       const st = state.step % total; piece = pieces[Math.floor(st / COLS)]; c = st % COLS;
     }
     state.step++;
-    const cells = view(piece); playColumn(cells, c, time);
+    const cells = view(piece); playColumn(cells, c, time, piece.insts);
     Tone.Draw.schedule(() => {
       state.piece = piece.id; state.col = c; state.colT = performance.now();
       if (!state.scanning && !game.on && selId !== piece.id) { selId = piece.id; markStrip(true); }
-      onsets(cells, c).forEach(o => { state.bumps[o.r * COLS + c] = state.colT; });
+      if (piece.id === selId) onsets(cells, c).forEach(o => { state.bumps[o.r * COLS + c] = state.colT; sparkle(o.r, c, state.colT); });
       markStrip(false);
     }, time);
   }, stepTicks + "i", 0);
@@ -545,6 +598,15 @@ function setPlaying(on, list) {
 /* =====================================================================
    THE PRINTED SHEET
    ===================================================================== */
+/* Little pictures for the instrument bubbles, in a 10 by 10 mm box (pale, thin lines: never mistaken for a corner square) */
+const ICONS = {
+  piano: '<rect x=".5" y="2" width="11" height="6.5" rx=".6"/><path d="M2.7 2v6.5M4.9 2v6.5M7.1 2v6.5M9.3 2v6.5"/><path d="M2.2 2h1v3.6h-1zM4.4 2h1v3.6h-1zM8.8 2h1v3.6h-1z" fill="#7b8691"/>',
+  marimba: '<rect x=".5" y="1" width="2" height="8.5" rx=".5"/><rect x="3.3" y="2" width="2" height="6.5" rx=".5"/><rect x="6.1" y="3" width="2" height="4.5" rx=".5"/><rect x="8.9" y="4" width="2" height="2.5" rx=".5"/>',
+  glock: '<path d="M2 8c.8-.6 1.2-1.5 1.2-3.2C3.2 2.8 4.4 1.4 6 1.4s2.8 1.4 2.8 3.4c0 1.7.4 2.6 1.2 3.2z"/><circle cx="6" cy="9.4" r=".9"/><path d="M6 .4v1"/>',
+  guitar: '<circle cx="3.6" cy="7.2" r="2.6"/><circle cx="5.6" cy="5" r="1.8"/><path d="M6.6 4l3.8-3.6"/><path d="M9.6.2l1.2 1.2"/><circle cx="3.9" cy="6.9" r=".5" fill="#7b8691"/>',
+  ooh: '<circle cx="4.5" cy="5.5" r="4"/><circle cx="3.1" cy="4.4" r=".35" fill="#7b8691"/><circle cx="5.9" cy="4.4" r=".35" fill="#7b8691"/><ellipse cx="4.5" cy="7.1" rx="1" ry="1.3"/><path d="M10 1.2v4.3"/><ellipse cx="9.3" cy="5.6" rx=".8" ry=".6" fill="#7b8691"/><path d="M10 1.2l1.2.6"/>',
+  strings: '<path d="M4 1.6c-1.6 0-1.6 2.6 0 2.8-1.9.2-2 3.8 0 4 .9.1 1.3-.5 1.5-.5s.6.6 1.5.5c2-.2 1.9-3.8 0-4 1.6-.2 1.6-2.8 0-2.8-.6 0-.9.4-1.5.4s-.9-.4-1.5-.4z"/><path d="M5.5 1.4V.2"/><path d="M.6 9.6L11 2.2"/>',
+};
 function sheetSVG() {
   const o = [], M = SHEET.marker, Wd = SHEET.w, Ht = SHEET.h, F = "Fredoka, 'Trebuchet MS', Arial, sans-serif", B = SHEET.box;
   const t = (x, y, size, text, extra = "") => `<text x="${x}" y="${y}" font-size="${size}" font-family="${F}" ${extra}>${text}</text>`;
@@ -556,10 +618,15 @@ function sheetSVG() {
   o.push(t(20, 10.5, 7.5, "Draw a Song", 'font-weight="600" fill="#26303b"'));
   const N = SHEET.name;
   o.push(t(N.x, 12, 4.4, "Name", 'fill="#26303b"'), `<line x1="${N.x + 13}" y1="12.8" x2="${N.x + N.w - 2}" y2="12.8" stroke="#26303b" stroke-width=".35"/>`);
-  INK_ORDER.forEach((k, i) => {
-    const y = 2.6 + i * 3.6;
-    o.push(`<rect x="186.5" y="${y - 1.2}" width="3.6" height="2.4" rx=".6" fill="${INKS[k].fill}"/>`);
-    o.push(t(191.5, y + 1, 2.8, `${INKS[k].label}: ${esc(INSTRUMENTS[S[k]].label)}`, 'fill="#26303b"'));
+  // instrument bubbles: a circle to fill in, a little picture, and the name
+  const I = SHEET.inst;
+  o.push(t(I.x - 5, I.y0 - 12, 4, "Instruments", 'font-weight="600" fill="#26303b"'));
+  o.push(t(I.x - 5, I.y0 - 7.5, 3, "Fill in one or more", 'fill="#66727f"'));
+  INSTR.forEach((ins, i) => {
+    const [bx, by] = bubbleAt(i);
+    o.push(`<circle cx="${bx}" cy="${by}" r="${I.r}" fill="none" stroke="#8a95a0" stroke-width=".45"/>`);
+    o.push(`<g transform="translate(${bx + 6.5} ${by - 7}) scale(1.4)" fill="none" stroke="#7b8691" stroke-width=".38" stroke-linecap="round" stroke-linejoin="round">${ICONS[ins.id]}</g>`);
+    o.push(t(bx + 6.5, by + 10.4, 3.5, ins.label, 'fill="#26303b"'));
   });
   // the drawing box: a pale edge only, so the camera never mistakes it for ink
   o.push(`<rect x="${B.x}" y="${B.y}" width="${B.w}" height="${B.h}" rx="4" fill="none" stroke="#c9d1da" stroke-width=".5"/>`);
@@ -568,7 +635,7 @@ function sheetSVG() {
   o.push(t(lx, B.y + 14, 3.6, "high", `fill="#8a95a0" text-anchor="middle" transform="rotate(-90 ${lx} ${B.y + 14})"`));
   o.push(t(lx, B.y + B.h - 14, 3.6, "low", `fill="#8a95a0" text-anchor="middle" transform="rotate(-90 ${lx} ${B.y + B.h - 14})"`));
   o.push(`<path d="M${lx - 1.2} ${B.y + 30} l1.2 -3 l1.2 3 M${lx} ${B.y + 27} v${B.h - 54} M${lx - 1.2} ${B.y + B.h - 30} l1.2 3 l1.2 -3" fill="none" stroke="#b8c1cb" stroke-width=".4"/>`);
-  o.push(t(Wd / 2, B.y + B.h + 7.5, 3.8, "Draw with markers. The music plays from left to right  →", 'fill="#8a95a0" text-anchor="middle"'));
+  o.push(t(B.x + B.w / 2, B.y + B.h + 7.5, 3.8, "Draw with a dark pen, marker or pencil. The music plays from left to right  →", 'fill="#8a95a0" text-anchor="middle"'));
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${Wd} ${Ht}" width="${Wd}mm" height="${Ht}mm">${o.join("")}</svg>`;
 }
 function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]); }
@@ -727,10 +794,11 @@ function inkMap(R) {
   }
   return ink;
 }
+const blackCut = () => S.pen === "pencil" ? .84 : VISION.black;
 function inkClass(R, G, B) {
   R = Math.min(1.3, R); G = Math.min(1.3, G); B = Math.min(1.3, B);
   const mx = Math.max(R, G, B), mn = Math.min(R, G, B), sat = mx > 0 ? (mx - mn) / mx : 0;
-  if (sat < VISION.minSat) return mx < VISION.black ? 1 : 0;
+  if (sat < VISION.minSat) return mx < blackCut() ? 1 : 0;
   if (mx >= VISION.pale && sat < .42) return 0;
   let hue;
   if (mx === R) hue = 60 * (((G - B) / (mx - mn)) % 6); else if (mx === G) hue = 60 * ((B - R) / (mx - mn) + 2); else hue = 60 * ((R - G) / (mx - mn) + 4);
@@ -769,6 +837,26 @@ function inkNotes(ink, w, h, ppm) {
   }
   return cells.join("");
 }
+/* Which instrument bubbles are filled in: dark inside compared with the paper just outside the circle. */
+function readBubbles(img, H, f = 1) {
+  const w = img.width, h = img.height, d = img.data, I = SHEET.inst;
+  const lum = (x, y) => { const [u, v] = project(H, x, y), X = Math.round(u * f), Y = Math.round(v * f); if (X < 0 || Y < 0 || X >= w || Y >= h) return -1; const j = (Y * w + X) * 4; return d[j] * .3 + d[j + 1] * .59 + d[j + 2] * .11; };
+  const out = [], cut = S.pen === "pencil" ? .82 : .72;
+  INSTR.forEach((ins, i) => {
+    const [bx, by] = bubbleAt(i), paper = [];
+    for (let a = 0; a < 16; a++) { const t = a / 16 * Math.PI * 2, v = lum(bx + (I.r + 1.6) * Math.cos(t), by + (I.r + 1.6) * Math.sin(t)); if (v >= 0) paper.push(v); }
+    if (paper.length < 4) return;
+    paper.sort((a, b) => b - a); const white = (paper[0] + paper[1] + paper[2]) / 3;
+    let dark = 0, n = 0;
+    for (let dy = -2.7; dy <= 2.7; dy += .6) for (let dx = -2.7; dx <= 2.7; dx += .6) {
+      if (dx * dx + dy * dy > 2.8 * 2.8) continue;
+      const v = lum(bx + dx, by + dy); if (v < 0) continue; n++; if (v < white * cut) dark++;
+    }
+    if (n && dark / n > .2) out.push(ins.id);
+  });
+  return out;
+}
+const instNames = ids => ids.map(id => INSTR.find(i => i.id === id).label).join(" + ");
 function readDrawing(img, H, ppm, f = 1) {
   const R = rectify(img, H, ppm, f); if (!R) return null;
   const ink = inkMap(R);
@@ -844,6 +932,7 @@ function scanTick(now) {
     return;
   }
   scan.lostSince = 0; scan.res = res; scan.img = img;
+  try { res.insts = readBubbles(img, res.H); } catch (e) { res.insts = []; }
   const count = noteCount(res.cells);
   // a drawing reads a little differently from frame to frame, so "the same" allows a few notes' difference
   if (scan.last && diffCells(res.cells, scan.last) <= Math.max(3, Math.round(count * .15))) scan.same++; else scan.same = 1;
@@ -867,11 +956,12 @@ function addScanned() {
   if (!rd) { rd = readDrawing(scan.img, res.H, VISION.keepPpm, 1); f = 1; img = scan.img; }
   if (!rd) { toast("Hold the whole sheet in view"); return; }
   snapshot();
-  const p = { id: nextId++, cells: rd.cells, pic: rasterURL(rd.R), name: null };
+  let insts = res.insts || []; try { insts = readBubbles(img, res.H, f); } catch (e) {}
+  const p = { id: nextId++, cells: rd.cells, pic: rasterURL(rd.R), name: null, insts: cleanInsts(insts) };
   try { p.name = nameStrip(img, res.H, f); } catch (e) {}
   pieces.push(p); selId = p.id; persist(); renderStrip(true);
   scan.armed = false; scan.lastAdded = res.cells; scan.flash = performance.now(); $("cam-bar").hidden = true;
-  camMsg(`Drawing ${pieces.length} added. Next one!`, true);
+  camMsg(`Drawing ${pieces.length} added: ${instNames(p.insts)}. Next one!`, true);
   if (S.playOnScan && !state.playing) previewPiece(p); else chime();
 }
 function drawCam(now) {
@@ -893,8 +983,14 @@ function drawCam(now) {
     for (let rr = 0; rr < NROWS; rr++) for (let c = 0; c < COLS; c++) {
       const ch = res.cells[rr * COLS + c]; if (ch === ".") continue;
       const [u, v] = P(...cellCentre(c, rr));
-      g.beginPath(); g.arc(u, v, 4.5, 0, 7); g.fillStyle = INKS[ch].glow; g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
+      g.beginPath(); g.arc(u, v, 4.5, 0, 7); g.fillStyle = pitchColor(rr); g.fill(); g.lineWidth = 2; g.strokeStyle = "#fff"; g.stroke();
     }
+    // the instrument bubbles it sees filled in
+    INSTR.forEach((ins, i) => {
+      const [bx, by] = bubbleAt(i), [u, v] = P(bx, by), [u2] = P(bx + SHEET.inst.r * 1.5, by), rr = Math.max(6, Math.abs(u2 - u));
+      const on = res.insts && res.insts.includes(ins.id);
+      g.beginPath(); g.arc(u, v, rr, 0, 7); g.lineWidth = on ? 5 : 2; g.strokeStyle = on ? "#2ecc71" : "rgba(255,255,255,.6)"; g.stroke();
+    });
   }
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
@@ -905,29 +1001,31 @@ function drawCam(now) {
 const canvas = $("canvas"), ctx = canvas.getContext("2d");
 let W = 0, H = 0, DPR = 1, G = {};
 const imgCache = {}, picCache = {}, glowCache = {};
+const pitchColor = r => PITCH_COLORS[rowMidi(r) % 12];
 function nameImg(p) { if (!p.name) return null; if (!imgCache[p.id] || imgCache[p.id].src !== p.name) { const im = new Image(); im.src = p.name; imgCache[p.id] = im; } return imgCache[p.id].complete ? imgCache[p.id] : null; }
 function picImg(p) {
-  if (!picCache[p.id] || picCache[p.id].src !== p.pic) { const im = new Image(); im.onload = () => { delete glowCache[p.id]; drawMini(p); if (game.on) renderGame(); }; im.src = p.pic; picCache[p.id] = im; }
+  if (!picCache[p.id] || picCache[p.id].src !== p.pic) { const im = new Image(); im.onload = () => { delete glowCache[p.id]; delete glowCache[p.id + "f"]; drawMini(p); if (game.on) renderGame(); }; im.src = p.pic; picCache[p.id] = im; }
   return picCache[p.id].complete && picCache[p.id].naturalWidth ? picCache[p.id] : null;
 }
 /* The ink alone, in bright colours, for the light to make glow. Worked out again from the kept picture. */
-function glowImg(p) {
-  if (glowCache[p.id]) return glowCache[p.id];
+function glowImg(p, flip) {
+  const key = p.id + (flip ? "f" : ""); if (glowCache[key]) return glowCache[key];
   const im = picImg(p); if (!im) return null;
   const w = im.naturalWidth, h = im.naturalHeight, c = document.createElement("canvas"); c.width = w; c.height = h;
   const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0);
   const src = g.getImageData(0, 0, w, h), ink = inkMap({ data: src.data, w, h, ppm: w / READ.w }), out = g.createImageData(w, h);
-  const rgb = INK_ORDER.map(k => [1, 3, 5].map(i => parseInt(INKS[k].glow.slice(i, i + 2), 16)));
-  for (let i = 0; i < w * h; i++) { const v = ink[i]; if (!v) continue; const [r, gg, b] = rgb[v - 1]; out.data[i * 4] = r; out.data[i * 4 + 1] = gg; out.data[i * 4 + 2] = b; out.data[i * 4 + 3] = 255; }
+  // each bit of ink lights up in the colour of the note it plays (the same colours as the note names)
+  const rgb = Array.from({ length: ROWS }, (_, r) => { const hex = pitchColor(flip ? ROWS - 1 - r : r); return [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16)); });
+  for (let i = 0; i < w * h; i++) { if (!ink[i]) continue; const [r, gg, b] = rgb[Math.min(ROWS - 1, Math.floor(Math.floor(i / w) * ROWS / h))]; out.data[i * 4] = r; out.data[i * 4 + 1] = gg; out.data[i * 4 + 2] = b; out.data[i * 4 + 3] = 255; }
   g.putImageData(out, 0, 0);
-  return glowCache[p.id] = c;
+  return glowCache[key] = c;
 }
 function layout() {
   const r = canvas.getBoundingClientRect();
   DPR = Math.min(window.devicePixelRatio || 1, 2.5); W = r.width; H = r.height;
   canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
   const head = 62, pad = 14, labelW = W < 560 ? 34 : 46, aspect = READ.w / READ.h;
-  let ph = Math.max(40, H - head - pad), pw = ph * aspect;
+  let ph = Math.max(40, H - head - pad - 50), pw = ph * aspect;     // room underneath for the instrument chips
   if (pw > W - pad * 2 - labelW) { pw = W - pad * 2 - labelW; ph = pw / aspect; }
   const x0 = Math.max(pad + labelW, (W - pw - labelW) / 2 + labelW);
   G = { head, labelW, x0, y0: head, pw, ph, colW: pw / COLS, rowH: ph / ROWS };
@@ -979,31 +1077,51 @@ function drawGrid(now) {
   // faint note lines
   ctx.strokeStyle = "rgba(60,80,110,.07)";
   for (let r = 1; r < ROWS; r++) { const y = Math.round(y0 + r * G.rowH) + .5; ctx.beginPath(); ctx.moveTo(x0, y); ctx.lineTo(x0 + pw, y); ctx.stroke(); }
-  // the light: a line sweeping across; the ink under it glows, and each new note rings
+  // the light: a line sweeping across. Ink under it lights up in its note's colour and stays lit
+  // for a moment behind it, like a trail; each new note rings and throws off sparkles.
   const playingHere = state.playing && state.piece === p.id && state.col >= 0;
   if (playingHere) {
-    const frac = Math.min(1, (now - state.colT) / (stepSeconds() * 1000)), x = x0 + (state.col + frac) / COLS * pw, band = Math.max(10, G.colW * .9);
-    const glow = glowImg(p);
+    const frac = Math.min(1, (now - state.colT) / (stepSeconds() * 1000)), x = x0 + (state.col + frac) / COLS * pw, band = Math.max(10, G.colW * .9), trail = G.colW * 7;
     const grad = ctx.createLinearGradient(x - band * 2.5, 0, x + band * 2.5, 0);
     grad.addColorStop(0, "rgba(255,230,120,0)"); grad.addColorStop(.5, "rgba(255,230,120,.35)"); grad.addColorStop(1, "rgba(255,230,120,0)");
     ctx.fillStyle = grad; ctx.fillRect(x - band * 2.5, y0, band * 5, ph);
+    const glow = glowImg(p, turnFlip(state.tf));
     if (glow) {
-      ctx.save(); ctx.beginPath(); ctx.rect(x - band, y0, band * 2, ph); ctx.clip();
-      ctx.shadowColor = "rgba(255,250,220,1)"; ctx.shadowBlur = 12;
+      if (lit.width !== canvas.width || lit.height !== canvas.height) { lit.width = canvas.width; lit.height = canvas.height; }
+      const L = litCtx; L.setTransform(1, 0, 0, 1, 0, 0); L.globalCompositeOperation = "source-over"; L.clearRect(0, 0, lit.width, lit.height); L.setTransform(DPR, 0, 0, DPR, 0, 0);
       const th = Math.max(1.5, G.colW * .12);                 // drawn a few times, nudged, so the lit ink looks thicker
-      for (const [dx, dy] of [[0, 0], [th, 0], [-th, 0], [0, th], [0, -th]]) { ctx.save(); ctx.translate(dx, dy); drawTurned(glow); ctx.restore(); }
-      ctx.restore();
+      for (const [dx, dy] of [[0, 0], [th, 0], [-th, 0], [0, th], [0, -th]]) { L.save(); L.translate(cx + dx, cy + dy); L.scale(sx, sy); L.drawImage(glow, -pw / 2, -ph / 2, pw, ph); L.restore(); }
+      const at = trail / (trail + band), m = L.createLinearGradient(x - trail, 0, x + band, 0);
+      m.addColorStop(0, "rgba(0,0,0,0)"); m.addColorStop(at * .8, "rgba(0,0,0,.5)"); m.addColorStop(at, "rgba(0,0,0,1)"); m.addColorStop(1, "rgba(0,0,0,0)");
+      L.globalCompositeOperation = "destination-in"; L.fillStyle = m; L.fillRect(0, 0, W, H); L.globalCompositeOperation = "source-over";
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.shadowColor = "rgba(255,250,225,.95)"; ctx.shadowBlur = 10 * DPR; ctx.drawImage(lit, 0, 0); ctx.restore();
     }
     ctx.fillStyle = "#ffb300"; ctx.shadowColor = "rgba(255,179,0,.8)"; ctx.shadowBlur = 16; ctx.fillRect(x - 2, y0 - 6, 4, ph + 12); ctx.shadowBlur = 0;
-    const cells = view(p);
     for (const key in state.bumps) {
       const t = now - state.bumps[key]; if (t > 600) { delete state.bumps[key]; continue; }
-      const r = Math.floor(key / COLS), c = key % COLS, ch = cells[+key]; if (!ch || ch === ".") continue;
-      const bx = x0 + (c + .5) * G.colW, by = y0 + (r + .5) * G.rowH, k = t / 600;
-      ctx.globalAlpha = 1 - k; ctx.strokeStyle = INKS[ch].glow; ctx.lineWidth = 4 * (1 - k) + 1;
-      ctx.beginPath(); ctx.arc(bx, by, Math.min(G.rowH, G.colW) * (.4 + k * 1.1), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
+      const r = Math.floor(key / COLS), c = key % COLS, k = t / 600;
+      ctx.globalAlpha = 1 - k; ctx.strokeStyle = pitchColor(r); ctx.lineWidth = 4 * (1 - k) + 1;
+      ctx.beginPath(); ctx.arc(x0 + (c + .5) * G.colW, y0 + (r + .5) * G.rowH, Math.min(G.rowH, G.colW) * (.4 + k * 1.1), 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     }
   }
+  // sparkles: little stars that fly off each new note and fade
+  if (sparks.length) {
+    const keep = [];
+    for (const s of sparks) {
+      const k = (now - s.t0) / SPARK_MS; if (k >= 1) continue; keep.push(s); if (k < 0) continue;
+      const px = x0 + (s.c + .5) * G.colW + Math.cos(s.a) * s.sp * k, py = y0 + (s.r + .5) * G.rowH + Math.sin(s.a) * s.sp * k + 40 * k * k, z = s.size * (1 - k * .6);
+      ctx.globalAlpha = 1 - k; ctx.fillStyle = s.col;
+      ctx.beginPath(); for (let j = 0; j < 8; j++) { const rr = j % 2 ? z * .38 : z, an = j * Math.PI / 4 + s.a; j ? ctx.lineTo(px + Math.cos(an) * rr, py + Math.sin(an) * rr) : ctx.moveTo(px + Math.cos(an) * rr, py + Math.sin(an) * rr); } ctx.closePath(); ctx.fill();
+    }
+    ctx.globalAlpha = 1; sparks = keep;
+  }
+}
+const lit = document.createElement("canvas"), litCtx = lit.getContext("2d");
+const SPARK_MS = 800;
+let sparks = [];
+function sparkle(r, c, t0) {
+  if (sparks.length > 400) return;
+  for (let k = 0; k < 7; k++) sparks.push({ r, c, t0, a: Math.random() * Math.PI * 2, sp: 25 + Math.random() * 70, size: 3 + Math.random() * 4, col: Math.random() < .3 ? "#fff3b0" : pitchColor(r) });
 }
 function cellAt() { return null; }
 
@@ -1035,7 +1153,26 @@ function renderStrip(scrollToSel) {
   pieces.forEach(drawMini);
   markStrip(scrollToSel); renderGame();
 }
+let instbarKey = "";
+function renderInstbar() {
+  const p = sel(), key = p ? p.id + ":" + p.insts.join(",") : "";
+  if (key === instbarKey) return; instbarKey = key;
+  const bar = $("instbar"); bar.innerHTML = ""; bar.hidden = !p; if (!p) return;
+  INSTR.forEach(ins => {
+    const b = document.createElement("button"), on = p.insts.includes(ins.id);
+    b.textContent = ins.label; b.setAttribute("aria-pressed", String(on)); b.title = on ? "Take this instrument out" : "Add this instrument";
+    b.onclick = () => {
+      snapshot(); const has = p.insts.includes(ins.id);
+      p.insts = has ? p.insts.filter(i => i !== ins.id) : INSTR.map(i => i.id).filter(i => i === ins.id || p.insts.includes(i));
+      if (!p.insts.length) p.insts = DEFAULT_INSTS.slice();
+      persist(); renderInstbar();
+      if (!has) ensureAudio().then(ok => ok && inst(ins.id)(noteName(rowMidi(7)), .7, .5, Tone.now() + .03, .5));
+    };
+    bar.append(b);
+  });
+}
 function markStrip(scroll) {
+  renderInstbar();
   strip.querySelectorAll(".card").forEach(c => {
     const id = +c.dataset.id;
     const hide = game.on && !game.found.has(id), live = state.playing && id === state.piece && !hide;   // in the game, never point at the mystery piece
@@ -1149,6 +1286,19 @@ document.addEventListener("keydown", e => {
   if (e.key.toLowerCase() === "f" && !$("btn-full").hidden) $("btn-full").click();
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && pieces.length && !game.on) { const i = Math.max(0, idx(selId)) + (e.key === "ArrowLeft" ? -1 : 1); selId = pieces[Math.max(0, Math.min(pieces.length - 1, i))].id; markStrip(true); }
 });
+/* After changing pen or pencil, read every kept picture again for its notes. */
+async function rereadAll() {
+  for (const p of pieces) {
+    try {
+      const im = new Image(); im.src = p.pic; await im.decode();
+      const c = document.createElement("canvas"); c.width = im.naturalWidth; c.height = im.naturalHeight;
+      const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(im, 0, 0);
+      const ppm = c.width / READ.w, ink = inkMap({ data: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height, ppm });
+      p.cells = inkNotes(ink, c.width, c.height, ppm); delete glowCache[p.id]; delete glowCache[p.id + "f"];
+    } catch (e) { console.warn(e); }
+  }
+  persist(); renderStrip();
+}
 async function buildSettings() {
   const B = $("settings-body"); B.innerHTML = "";
   const h = t => { const e = document.createElement("h3"); e.textContent = t; B.append(e); };
@@ -1157,8 +1307,9 @@ async function buildSettings() {
   const box = (id, val, fn) => { const c = document.createElement("input"); c.type = "checkbox"; c.id = id; c.checked = !!val; c.onchange = () => fn(c.checked); return c; };
   const fam = {}; Object.entries(INSTRUMENTS).forEach(([id, d]) => { if (d.family !== "Drums" && id !== "silence") (fam[d.family] = fam[d.family] || []).push([id, d.label]); });
   const instOpts = Object.entries(fam).map(([group, items]) => ({ group, items }));
-  h("What each marker colour plays");
-  INK_ORDER.forEach(k => field(INKS[k].label, pick("s-" + k, instOpts, S[k], v => { S[k] = v; saveSettings(); ensureAudio().then(ok => ok && inst(v)(noteName(rowMidi(7)), .8, .5, Tone.now() + .03, .4)); }), INKS[k].fill));
+  h("Drawings");
+  field("Drawn with", pick("s-pen", [["pen", "Pen or marker"], ["pencil", "Pencil (more sensitive)"]], S.pen, v => { S.pen = v; saveSettings(); rereadAll(); }));
+  field("Smooth slide: one sound that glides along each line, instead of the instruments", box("s-slide", S.slide, v => { S.slide = v; saveSettings(); }));
   h("Notes");
   field("Key", pick("s-key", KEYS.map(k => [k, k]), S.key, v => { S.key = v; saveSettings(); }));
   field("Pitch", pick("s-oct", [[2, "Low"], [3, "Middle"], [4, "High"]], S.octave, v => { S.octave = +v; saveSettings(); }));
@@ -1168,7 +1319,7 @@ async function buildSettings() {
   field("Show the camera like a mirror", box("s-mirror", S.mirror, v => { S.mirror = v; saveSettings(); }));
   field("Add a drawing when it's held still", box("s-auto", S.autoAdd, v => { S.autoAdd = v; saveSettings(); }));
   field("Play each drawing when it's added", box("s-play", S.playOnScan, v => { S.playOnScan = v; saveSettings(); }));
-  const p = document.createElement("p"); p.style.marginTop = "14px"; p.textContent = "The notes are always pentatonic, so every drawing sounds good. Colours, key and pitch change how every drawing sounds, including ones already scanned. Print new sheets after changing the colours so the key on the paper matches."; B.append(p);
+  const p = document.createElement("p"); p.style.marginTop = "14px"; p.textContent = "The notes are always pentatonic, so every drawing sounds good. Each drawing plays the instruments filled in on its sheet (piano if none); tap the instrument names under a drawing to change them."; B.append(p);
   const r = document.createElement("div"); r.className = "row"; r.style.justifyContent = "flex-start";
   const b = document.createElement("button"); b.textContent = "Reset settings"; b.onclick = () => { Object.assign(S, DEFAULTS); saveSettings(); renderDock(); buildSettings(); toast("Settings reset"); };
   r.append(b); B.append(r);
@@ -1303,12 +1454,12 @@ async function saveSong() {
   const btn = $("btn-save"); if (btn.disabled) return;
   if (state.playing) setPlaying(false);
   btn.disabled = true; toast("Making the recording…");
-  const step = stepSeconds(), list = pieces.map(view), secs = list.length * COLS * step + 2.5;
+  const step = stepSeconds(), list = pieces.map(p => ({ cells: view(p), insts: p.insts })), secs = list.length * COLS * step + 2.5;
   try {
     const buf = await Tone.Offline(async () => {
       resetAudio(); buildAudio();                             // fresh instruments inside the recording
       try { await FX.rev.ready; } catch (e) {}
-      list.forEach((cells, i) => { for (let c = 0; c < COLS; c++) playColumn(cells, c, .1 + (i * COLS + c) * step); });
+      list.forEach((it, i) => { for (let c = 0; c < COLS; c++) playColumn(it.cells, c, .1 + (i * COLS + c) * step, it.insts); });
     }, secs, 2, 44100);
     const d = new Date(), name = `class-drawing-song-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}.wav`;
     const a = document.createElement("a"); a.href = URL.createObjectURL(wavBlob(buf)); a.download = name;
@@ -1327,7 +1478,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 layout(); renderDock(); renderStrip(); requestAnimationFrame(loop);
-window.drawsong = { get pieces() { return pieces; }, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, READ, MARKERS, cellCentre, readDrawing, inkMap, inkNotes, rasterURL, nameStrip, onsets, scan, state, addScanned, renderStrip, persist, COLS, ROWS };
+window.drawsong = { get pieces() { return pieces; }, readBubbles, glides, rereadAll, INSTR, sparks: () => sparks, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, READ, MARKERS, cellCentre, readDrawing, inkMap, inkNotes, rasterURL, nameStrip, onsets, scan, state, addScanned, renderStrip, persist, COLS, ROWS };
 </script>
 </body>
 </html>
