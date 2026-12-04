@@ -207,7 +207,7 @@ video#cam { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-eve
       <canvas id="campeek" width="300" height="200"></canvas>
       <div class="sens"><span>Dark</span><input type="range" id="sens" min="0" max="100" step="1" aria-label="Line sensitivity"><span>Faint</span><button id="sens-auto" aria-pressed="true" title="Measure the paper and pick the sensitivity automatically">Auto</button></div>
     </div>
-    <div class="cambtns"><button id="cam-grab" title="Add the sheet now (Enter)">Add it now</button><button class="primary" id="cam-done">Done scanning</button></div>
+    <div class="cambtns"><button id="cam-grab" title="Add the sheet now, even if it hasn't been picked up (Enter)">Add it now</button><button class="primary" id="cam-done">Done scanning</button></div>
   </div>
 </div>
 <div class="strip" id="strip" role="list" aria-label="Line-up of drawings"></div>
@@ -450,8 +450,8 @@ const VISION = {
   pale: .93,          // ...and darker than this, unless it is very colourful (yellow, highlighters)
   // hue boundaries, degrees
   redFrom: 330, yellowFrom: 18, greenFrom: 72, blueFrom: 170,
-  stable: 3,          // matching readings in a row before a sheet is added
-  every: 150,         // ms between readings
+  stable: 3,          // readings in a row with the sheet held still before it is added
+  every: 120,         // ms between readings
   scanPpm: 1.1,       // pixels per millimetre for the first look, in the small picture used to find the corners
   livePpm: 2,         // pixels per millimetre for the readings while a sheet is held up (from the full-size camera picture)
   keepPpm: 2.6,       // pixels per millimetre for the picture that is kept
@@ -695,7 +695,7 @@ function homography(src, dst) {
 }
 const project = (H, x, y) => { const w = H[6] * x + H[7] * y + 1; return [(H[0] * x + H[1] * y + H[2]) / w, (H[3] * x + H[4] * y + H[5]) / w]; };
 
-function analyse(img) {
+function analyse(img, opts = {}) {                            // opts.dark / opts.cap: looser corner-square settings, for trying harder
   const w = img.width, h = img.height, d = img.data, n = w * h;
   const gray = new Uint8Array(n);
   for (let i = 0, j = 0; i < n; i++, j += 4) gray[i] = (d[j] * 77 + d[j + 1] * 150 + d[j + 2] * 29) >> 8;
@@ -704,7 +704,7 @@ function analyse(img) {
   const R = Math.max(10, Math.round(Math.min(w, h) / 6));
   const mean = (x, y) => { const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1); return (I[y1 * W1 + x1] - I[y0 * W1 + x1] - I[y1 * W1 + x0] + I[y0 * W1 + x0]) / ((x1 - x0) * (y1 - y0)); };
   const mark = new Uint8Array(n);                       // 1 = dark, 2 = dark and already counted
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, g = gray[i]; if (g < 170 && g < mean(x, y) * VISION.dark) mark[i] = 1; }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x, g = gray[i]; if (g < (opts.cap || 170) && g < mean(x, y) * (opts.dark || VISION.dark)) mark[i] = 1; }
   // connected blobs
   const stack = new Int32Array(n), cands = [];
   const minA = Math.max(16, n * .00005), maxA = n * .02;
@@ -955,11 +955,12 @@ function rasterURL(R, ink) {
   const c = document.createElement("canvas"); c.width = R.w; c.height = R.h;
   let data = R.data;
   if (ink && ink.norm) {                                        // stretch the contrast: paper turns white, anything at the ink cut turns mid-dark
-    const gain = .62 / Math.max(.03, 1 - ink.cut), nm = ink.norm; data = new Uint8ClampedArray(R.data.length);
+    const gain = Math.min(6, .62 / Math.max(.03, 1 - ink.cut)), nm = ink.norm; data = new Uint8ClampedArray(R.data.length);
     for (let i = 0, n = R.w * R.h; i < n; i++) {
       const r = nm[i * 3], g = nm[i * 3 + 1], b = nm[i * 3 + 2], lum = r * .3 + g * .59 + b * .11, e = Math.max(0, 1 - Math.max(0, 1 - lum) * gain);
-      const sat = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(.01, Math.max(r, g, b)), keep = sat > .3 ? 1.6 : 0;   // only really colourful things keep their colour
-      data[i * 4] = 255 * (e + (r - lum) * keep); data[i * 4 + 1] = 255 * (e + (g - lum) * keep); data[i * 4 + 2] = 255 * (e + (b - lum) * keep);
+      const sat = (Math.max(r, g, b) - Math.min(r, g, b)) / Math.max(.01, Math.max(r, g, b));
+      if (sat > .3) { data[i * 4] = 255 * Math.min(1, r); data[i * 4 + 1] = 255 * Math.min(1, g); data[i * 4 + 2] = 255 * Math.min(1, b); }   // colourful things (stickers, coloured pens) keep their own colour
+      else { data[i * 4] = data[i * 4 + 1] = data[i * 4 + 2] = 255 * e; }
     }
     for (let i = 3; i < data.length; i += 4) data[i] = 255;
   }
@@ -986,7 +987,7 @@ function nameStrip(img, H, f = 1) {
 const video = $("cam"), acv = document.createElement("canvas"), actx = acv.getContext("2d", { willReadFrequently: true });
 const fcv = document.createElement("canvas"), fctx = fcv.getContext("2d", { willReadFrequently: true });
 const camview = $("camview"), cctx = camview.getContext("2d");
-const scan = { stream: null, res: null, img: null, k: 1, last: "", same: 0, armed: true, lostSince: 0, lastRead: 0, lastAdded: null, flash: 0 };
+const scan = { pin: null, view: null, lastQuad: null, hard: 0, stream: null, res: null, img: null, k: 1, last: "", same: 0, armed: true, lostSince: 0, lastRead: 0, lastAdded: null, flash: 0 };
 async function startScan() {
   if (state.scanning) return;
   endGame();
@@ -998,12 +999,12 @@ async function startScan() {
     scan.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: video_ }).catch(e => { if (S.camera && e.name === "OverconstrainedError") { S.camera = ""; saveSettings(); return navigator.mediaDevices.getUserMedia({ audio: false, video: { width: { ideal: 1920 }, height: { ideal: 1080 } } }); } throw e; });
     if (!state.scanning) { stopTracks(); return; }
     video.srcObject = scan.stream; await video.play();
-    Object.assign(scan, { res: null, last: "", same: 0, armed: true, lostSince: 0 });
+    Object.assign(scan, { res: null, last: "", same: 0, armed: true, lostSince: 0, lastQuad: null, pin: null });
     camMsg("Hold a drawing up to the camera");
   } catch (e) { camMsg(cameraMessage(e)); }
 }
 function stopTracks() { if (scan.stream) scan.stream.getTracks().forEach(t => t.stop()); scan.stream = null; video.srcObject = null; }
-function stopScan() { state.scanning = false; stopTracks(); $("camwrap").hidden = true; $("turns").hidden = false; $("btn-scan").setAttribute("aria-pressed", "false"); renderStrip(); }
+function stopScan() { if (scan.pin) endPin(); state.scanning = false; stopTracks(); $("camwrap").hidden = true; $("turns").hidden = false; $("btn-scan").setAttribute("aria-pressed", "false"); renderStrip(); }
 function cameraMessage(e) {
   if (!navigator.mediaDevices) return "This page can't use the camera here. Open it from the class website address.";
   if (e.name === "NotAllowedError") return "The camera is blocked. Click the camera icon in the address bar, choose Allow, then press Scan again.";
@@ -1015,6 +1016,7 @@ function camMsg(text, good) { const m = $("cam-msg"); if (m.textContent !== text
 const diffCells = (a, b) => { let n = 0; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) n++; return n; };
 const noteCount = cells => cells.replace(/\./g, "").length;
 function scanTick(now) {
+  if (scan.pin) return;                                         // waiting for the teacher to tap the corners
   if (!state.scanning || !scan.stream || video.readyState < 2 || now - scan.lastRead < VISION.every) return;
   scan.lastRead = now;
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return;
@@ -1023,51 +1025,144 @@ function scanTick(now) {
   actx.drawImage(video, 0, 0, aw, ah);
   const img = actx.getImageData(0, 0, aw, ah);
   let res = null; try { res = analyse(img); } catch (e) { console.warn(e); }
-  scan.k = k;
+  // no sheet for a while: every few readings, look harder (a sharper picture, looser settings for the corner squares)
+  let kk = k, im2 = img;
+  if (!res && scan.lostSince && now - scan.lostSince > 900 && scan.hard++ % 3 === 0) {
+    try {
+      kk = Math.min(1, 1280 / vw); const hw = Math.round(vw * kk), hh = Math.round(vh * kk);
+      if (hcv.width !== hw || hcv.height !== hh) { hcv.width = hw; hcv.height = hh; }
+      hctx.drawImage(video, 0, 0, hw, hh); im2 = hctx.getImageData(0, 0, hw, hh);
+      res = analyse(im2, { dark: .72, cap: 200 });
+    } catch (e) { console.warn(e); }
+  }
+  if (res) { scan.k = kk; } else scan.k = k;
+  const img_ = res ? im2 : img;
   if (!res) {
     scan.res = null; scan.same = 0; $("cam-bar").hidden = true;
     if (!scan.lostSince) scan.lostSince = now;
     if (now - scan.lostSince > 600) { scan.armed = true; if (now - scan.flash > 1600) camMsg("Hold a drawing up to the camera"); }
     return;
   }
-  scan.lostSince = 0; scan.res = res; scan.img = img;
+  scan.lostSince = 0; scan.res = res; scan.img = img_;
   // read again from the full-size picture: thin pen lines nearly vanish in the small one
   try {
     if (k < 1) {
       if (fcv.width !== vw || fcv.height !== vh) { fcv.width = vw; fcv.height = vh; }
       fctx.drawImage(video, 0, 0); const full = fctx.getImageData(0, 0, vw, vh);
-      const rd = readDrawing(full, res.H, VISION.livePpm, 1 / k); if (rd) { res.cells = rd.cells; drawPeek(rd); }
-      res.insts = readBubbles(full, res.H, 1 / k);
-    } else res.insts = readBubbles(img, res.H);
+      const rd = readDrawing(full, res.H, VISION.livePpm, 1 / scan.k); if (rd) { res.cells = rd.cells; drawPeek(rd); }
+      res.insts = readBubbles(full, res.H, 1 / scan.k);
+    } else res.insts = readBubbles(img_, res.H);
   } catch (e) { console.warn(e); res.insts = res.insts || []; }
   const count = noteCount(res.cells);
-  // a drawing reads a little differently from frame to frame, so "the same" allows a few notes' difference
-  if (scan.last && diffCells(res.cells, scan.last) <= Math.max(3, Math.round(count * .15))) scan.same++; else scan.same = 1;
-  scan.last = res.cells;
+  // held still = the four corners have barely moved since the last reading (pencil reads a little differently every time, corners don't)
+  const q = res.quad.map(([x, y]) => [x / scan.k, y / scan.k]), diag = Math.hypot(q[0][0] - q[2][0], q[0][1] - q[2][1]);
+  const moved = scan.lastQuad ? Math.max(...q.map((pt, i) => Math.hypot(pt[0] - scan.lastQuad[i][0], pt[1] - scan.lastQuad[i][1]))) : 1e9;
+  if (moved < Math.max(4, diag * .015)) scan.same++; else scan.same = 1;
+  scan.lastQuad = q; scan.last = res.cells;
   if (!scan.armed && scan.lastAdded && diffCells(res.cells, scan.lastAdded) >= Math.max(8, count * .4) && scan.same >= VISION.stable + 4) scan.armed = true;
   if (!scan.armed) { if (now - scan.flash > 1600) camMsg("Got it. Next drawing!", true); $("cam-bar").hidden = true; return; }
-  if (!count) { camMsg("I see the sheet but no drawing yet"); $("cam-bar").hidden = true; return; }
+  if (!count) { camMsg(scan.same > 10 ? "I see the sheet but no lines. Press Add it now to add it anyway, or slide toward Faint." : "I see the sheet but no drawing yet"); $("cam-bar").hidden = true; return; }
   if (!S.autoAdd) { camMsg("I see a drawing. Press Add it now."); return; }
   camMsg("Hold still…"); $("cam-bar").hidden = false; $("cam-fill").style.width = Math.min(100, scan.same / VISION.stable * 100) + "%";
   if (scan.same >= VISION.stable) addScanned();
 }
 /* Keep the drawing: read it again from the full-size camera picture, for a sharp picture and better notes. */
+const hcv = document.createElement("canvas"), hctx = hcv.getContext("2d", { willReadFrequently: true });
+const scaleH = (H, f) => [H[0] * f, H[1] * f, H[2] * f, H[3] * f, H[4] * f, H[5] * f, H[6], H[7], H[8]];   // sheet -> a picture f times the size
+function grabFrame() {
+  const vw = video.videoWidth, vh = video.videoHeight; if (!vw) return null;
+  const c = document.createElement("canvas"); c.width = vw; c.height = vh; const g = c.getContext("2d", { willReadFrequently: true });
+  g.drawImage(video, 0, 0); return { canvas: c, img: g.getImageData(0, 0, vw, vh) };
+}
+/* Add it now (or Enter): add what the camera sees; if it sees no sheet, freeze the picture and try harder;
+   if that fails too, the teacher taps the four corner squares. */
 function addScanned() {
-  const res = scan.res; if (!res) { toast("Hold a sheet up so the camera can see all four black corners"); return; }
-  let img = scan.img, f = 1;
-  try {
-    const vw = video.videoWidth, vh = video.videoHeight;
-    if (vw && scan.k < 1) { fcv.width = vw; fcv.height = vh; fctx.drawImage(video, 0, 0); img = fctx.getImageData(0, 0, vw, vh); f = 1 / scan.k; }
-  } catch (e) {}
-  let rd = null; try { rd = readDrawing(img, res.H, VISION.keepPpm, f); } catch (e) { console.warn(e); }
-  if (!rd) { rd = readDrawing(scan.img, res.H, VISION.keepPpm, 1); f = 1; img = scan.img; }
+  if (scan.pin) { endPin(); return; }                           // the button reads "Cancel" while tapping corners
+  const res = scan.res;
+  if (!res) { manualGrab(); return; }
+  const fr = grabFrame(); if (!fr) return;
+  keepDrawing(scaleH(res.H, 1 / scan.k), fr.img, res.cells);
+}
+function manualGrab() {
+  const fr = grabFrame(); if (!fr) { toast("The camera isn't ready yet"); return; }
+  camMsg("Looking hard…");
+  const vw = fr.img.width, vh = fr.img.height;
+  for (const [wide, opts] of [[1280, {}], [1280, { dark: .72, cap: 200 }], [1700, { dark: .78, cap: 215 }]]) {
+    try {
+      const k = Math.min(1, wide / vw), c = document.createElement("canvas"); c.width = Math.round(vw * k); c.height = Math.round(vh * k);
+      const g = c.getContext("2d", { willReadFrequently: true }); g.drawImage(fr.canvas, 0, 0, c.width, c.height);
+      const r = analyse(g.getImageData(0, 0, c.width, c.height), opts);
+      if (r) { keepDrawing(scaleH(r.H, 1 / k), fr.img, r.cells); return; }
+    } catch (e) { console.warn(e); }
+  }
+  scan.pin = { canvas: fr.canvas, img: fr.img, pts: [] };
+  $("cam-grab").textContent = "Cancel"; $("cam-bar").hidden = true;
+  camMsg("I can't find the corners. Tap the corner square with the hole, then the other three.");
+}
+function endPin() { scan.pin = null; $("cam-grab").textContent = "Add it now"; camMsg("Hold a drawing up to the camera"); }
+/* A tap on the frozen picture snaps to the dark corner square under it. */
+camview.addEventListener("pointerdown", e => {
+  const pin = scan.pin, v = scan.view; if (!pin || !v) return;
+  const r = camview.getBoundingClientRect(); let x = e.clientX - r.left; const y = e.clientY - r.top;
+  if (v.mirror) x = v.Wc - x;
+  let ix = (x - v.ox) / v.s, iy = (y - v.oy) / v.s;
+  const { img } = pin, w = img.width, h = img.height, d = img.data, R = Math.max(14, Math.round(w * .03));
+  if (ix < 0 || iy < 0 || ix >= w || iy >= h) return;
+  let lo = 255, hi = 0; const L = (X, Y) => { const j = (Y * w + X) * 4; return d[j] * .3 + d[j + 1] * .59 + d[j + 2] * .11; };
+  for (let Y = Math.max(0, Math.round(iy) - R); Y < Math.min(h, Math.round(iy) + R); Y++) for (let X = Math.max(0, Math.round(ix) - R); X < Math.min(w, Math.round(ix) + R); X++) { const l = L(X, Y); if (l < lo) lo = l; if (l > hi) hi = l; }
+  let n = 0;
+  if (hi - lo > 45 && lo < hi * .5) {                          // only snap to something really black (a corner square, not a thumb)
+    // the connected black patch nearest the tap, so the dark table beyond the paper's white margin isn't averaged in
+    const cut = lo + (hi - lo) * .32, x0 = Math.max(0, Math.round(ix) - R), y0 = Math.max(0, Math.round(iy) - R), x1 = Math.min(w, Math.round(ix) + R), y1 = Math.min(h, Math.round(iy) + R);
+    let seed = -1, bd = 1e9;
+    for (let Y = y0; Y < y1; Y++) for (let X = x0; X < x1; X++) if (L(X, Y) < cut) { const dd = (X - ix) ** 2 + (Y - iy) ** 2; if (dd < bd) { bd = dd; seed = Y * w + X; } }
+    if (seed >= 0) {
+      const seen = new Set([seed]), stack = [seed]; let sx = 0, sy = 0;
+      while (stack.length) {
+        const i = stack.pop(), X = i % w, Y = (i - X) / w; sx += X; sy += Y; n++;
+        for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X2 = X + dx, Y2 = Y + dy, j = Y2 * w + X2; if (X2 < x0 || Y2 < y0 || X2 >= x1 || Y2 >= y1 || seen.has(j) || L(X2, Y2) >= cut) continue; seen.add(j); stack.push(j); }
+      }
+      ix = sx / n; iy = sy / n;
+    }
+  }
+  pin.pts.push({ x: ix, y: iy, snapped: n > 0 });
+  if (pin.pts.length < 4) { camMsg(["", "Now the other three corners", "Two more", "One more"][pin.pts.length]); return; }
+  // the first tap is the top-left; the others go round the sheet from there (in the camera's own picture that is clockwise)
+  const cx = pin.pts.reduce((a, p) => a + p.x, 0) / 4, cy = pin.pts.reduce((a, p) => a + p.y, 0) / 4, ang = p => Math.atan2(p.y - cy, p.x - cx);
+  const first = pin.pts[0], rest = pin.pts.slice(1).sort((a, b) => ((ang(a) - ang(first) + 4 * Math.PI) % (2 * Math.PI)) - ((ang(b) - ang(first) + 4 * Math.PI) % (2 * Math.PI)));
+  const order = [first, ...rest], ordered = order.map(p => [p.x, p.y]);
+  // one corner hidden (under a thumb): work it out from the other three, which beats a guess at a covered corner
+  const hidden = order.map((p, i) => p.snapped ? -1 : i).filter(i => i >= 0);
+  if (hidden.length === 1) { const i = hidden[0], a = ordered[(i + 1) % 4], b = ordered[(i + 2) % 4], c = ordered[(i + 3) % 4]; ordered[i] = [a[0] + c[0] - b[0], a[1] + c[1] - b[1]]; }
+  // which size of corner square: the biggest size whose ink really is where that size of square would put it
+  // (checked on the corners that snapped to a black square; a thumb-covered corner is left out)
+  const at = (H, x, y) => { const [u, v] = project(H, x, y), X = Math.round(u), Y = Math.round(v); return X < 0 || Y < 0 || X >= w || Y >= h ? -1 : L(X, Y); };
+  const fitsSpec = sp => {
+    const H = homography(markersOf(sp), ordered); if (!H) return false;
+    const M = sp.marker, inner = (sp.hole / 2 + M / 2) / 2;
+    return markersOf(sp).every(([mx, my], i) => {
+      if (!order[i].snapped) return true;
+      const sx = mx < SHEET.w / 2 ? 1 : -1, sy = my < SHEET.h / 2 ? 1 : -1;
+      const ink = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => at(H, mx + a * inner, my + b * inner)), paper = at(H, mx + sx * (M / 2 + 3), my + sy * (M / 2 + 3));
+      return !ink.includes(-1) && paper > 0 && Math.max(...ink) < paper * .6;
+    });
+  };
+  const sp = MARKER_SPECS.slice().sort((a, b) => b.marker - a.marker).find(fitsSpec) || MARKER_SPECS[0];
+  const H = homography(markersOf(sp), ordered), frozen = pin.img;
+  endPin();
+  if (!H) { toast("Those corners didn't make a sheet. Try again."); return; }
+  keepDrawing(H, frozen, null);
+});
+/* Keep a drawing: H maps the sheet onto img, a full-size camera picture. */
+function keepDrawing(H, img, seen) {
+  let rd = null; try { rd = readDrawing(img, H, VISION.keepPpm, 1); } catch (e) { console.warn(e); }
   if (!rd) { toast("Hold the whole sheet in view"); return; }
   snapshot();
-  let insts = res.insts || []; try { insts = readBubbles(img, res.H, f); } catch (e) {}
+  let insts = []; try { insts = readBubbles(img, H, 1); } catch (e) {}
   const p = { id: nextId++, cells: rd.cells, pic: rasterURL(rd.R, rd.ink), name: null, insts: cleanInsts(insts), stickers: rd.stickers || [] };
-  try { p.name = nameStrip(img, res.H, f); } catch (e) {}
+  try { p.name = nameStrip(img, H, 1); } catch (e) {}
   pieces.push(p); selId = p.id; persist(); renderStrip(true);
-  scan.armed = false; scan.lastAdded = res.cells; scan.flash = performance.now(); $("cam-bar").hidden = true;
+  scan.armed = false; scan.lastAdded = seen || rd.cells; scan.flash = performance.now(); $("cam-bar").hidden = true;
   camMsg(`Drawing ${pieces.length} added: ${instNames(p.insts)}. Next one!`, true);
   if (S.playOnScan && !state.playing) previewPiece(p); else chime();
 }
@@ -1096,7 +1191,13 @@ function drawCam(now) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = "#14171c"; g.fillRect(0, 0, Wc, Hc);
   const vw = video.videoWidth, vh = video.videoHeight; if (!vw || !scan.stream) return;
   const s = Math.min(Wc / vw, Hc / vh), ox = (Wc - vw * s) / 2, oy = (Hc - vh * s) / 2;
+  scan.view = { s, ox, oy, Wc, mirror: S.mirror };
   if (S.mirror) { g.translate(Wc, 0); g.scale(-1, 1); }
+  if (scan.pin) {                                               // the frozen picture, and the corners tapped so far
+    g.drawImage(scan.pin.canvas, ox, oy, vw * s, vh * s);
+    scan.pin.pts.forEach((p, i) => { const x = ox + p.x * s, y = oy + p.y * s; g.beginPath(); g.arc(x, y, 16, 0, 7); g.lineWidth = 5; g.strokeStyle = "#ffd23f"; g.stroke(); g.beginPath(); g.arc(x, y, 4, 0, 7); g.fillStyle = "#ffd23f"; g.fill(); });
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); return;
+  }
   g.drawImage(video, ox, oy, vw * s, vh * s);
   const res = scan.res;
   if (res) {
@@ -1406,6 +1507,7 @@ document.addEventListener("fullscreenchange", () => { $("full-icon").innerHTML =
 document.addEventListener("keydown", e => {
   if (e.target.closest && e.target.closest("select,input")) return;
   const modal = !$("settings").hidden || !$("confirm").hidden || !$("printer").hidden;
+  if (e.key === "Escape" && scan.pin) { endPin(); return; }
   if (e.key === "Escape") { $("confirm").hidden = $("settings").hidden = $("printer").hidden = true; if (!modal && state.scanning) stopScan(); else if (!modal && game.on) endGame(); return; }
   if (modal || e.altKey) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
@@ -1618,7 +1720,7 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 layout(); renderDock(); renderStrip(); requestAnimationFrame(loop);
-window.drawsong = { get pieces() { return pieces; }, findStickers, VISION, autoCut, sensCut, readBubbles, glides, rereadAll, INSTR, sparks: () => sparks, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, READ, MARKERS, cellCentre, readDrawing, inkMap, inkNotes, rasterURL, nameStrip, onsets, scan, state, addScanned, renderStrip, persist, COLS, ROWS };
+window.drawsong = { get pieces() { return pieces; }, manualGrab, keepDrawing, scaleH, findStickers, VISION, autoCut, sensCut, readBubbles, glides, rereadAll, INSTR, sparks: () => sparks, game, pickChoice, view, setTurn, saveSong, wavBlob, S, analyse, sheetSVG, homography, project, SHEET, READ, MARKERS, cellCentre, readDrawing, inkMap, inkNotes, rasterURL, nameStrip, onsets, scan, state, addScanned, renderStrip, persist, COLS, ROWS };
 </script>
 </body>
 </html>
