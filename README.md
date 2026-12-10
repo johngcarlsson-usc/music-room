@@ -13,10 +13,10 @@ Each toy saves its settings in the browser that uses it.
 
 ## Acknowledgments
 
-Some of these toys come from or are inspired by [Chrome Music Lab](https://musiclab.chromeexperiments.com/) by Google Creative Lab:
+Several of these toys are our own versions of experiments from [Chrome Music Lab](https://musiclab.chromeexperiments.com/) by Google Creative Lab.  Chrome Music Lab had the original ideas; we re-implemented and extended them for our class:
 
-- Monster Band is built on Chrome Music Lab's Rhythm (Apache License 2.0).
-- Kandinsky Studio is based on Chrome Music Lab's Kandinsky.
-- Class Song Maker is based on Chrome Music Lab's Song Maker.
+- Monster Band is an extended version of Chrome Music Lab's Rhythm, built on its code (Apache License 2.0).
+- Kandinsky Studio is our re-implementation of Chrome Music Lab's Kandinsky.
+- Class Song Maker is our re-implementation of Chrome Music Lab's Song Maker.
 
 Hand Band uses [MediaPipe](https://github.com/google-ai-edge/mediapipe) hand tracking (Google, Apache License 2.0).
