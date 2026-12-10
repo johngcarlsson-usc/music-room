@@ -10,3 +10,13 @@ Six browser music toys for a classroom, served with GitHub Pages:
 - `draw-song/` – Draw a Song, students draw on a printed sheet with a pen or pencil and fill in bubbles for the instruments they want; the teacher scans each one with the webcam and a light sweeps across each drawing, playing the lines like a music box, always pentatonic (same scanner as Sticker Song)
 
 Each toy saves its settings in the browser that uses it.
+
+## Acknowledgments
+
+Some of these toys come from or are inspired by [Chrome Music Lab](https://musiclab.chromeexperiments.com/) by Google Creative Lab:
+
+- Monster Band is built on Chrome Music Lab's Rhythm (Apache License 2.0).
+- Kandinsky Studio is based on Chrome Music Lab's Kandinsky.
+- Class Song Maker is based on Chrome Music Lab's Song Maker.
+
+Hand Band uses [MediaPipe](https://github.com/google-ai-edge/mediapipe) hand tracking (Google, Apache License 2.0).
