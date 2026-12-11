@@ -37147,6 +37147,7 @@ window.__installMods = function (ctx) {
   }
   window.addEventListener('keydown', function (e) {
     if (e.key !== '[' && e.key !== ']') return;
+    if (e.target && e.target.tagName === 'INPUT' && e.target.type === 'text') return;
     AV.delay = Math.max(0, Math.min(600, AV.delay + (e.key === ']' ? 20 : -20)));
     try { localStorage.setItem('monsterBandAvDelay', String(AV.delay)); } catch (err) {}
     showDelay(); e.preventDefault();
@@ -37851,6 +37852,61 @@ window.__installMods = function (ctx) {
   setInterval(saveGrid, 700);
   window.addEventListener('session-save', saveGrid);
 
+  function readSettings() { try { return JSON.parse(localStorage.getItem('monsterBandSettings') || '{}') || {}; } catch (e) { return {}; } }
+  function saveSettings(change) {
+    var o = readSettings(); for (var k in change) o[k] = change[k];
+    try { localStorage.setItem('monsterBandSettings', JSON.stringify(o)); return true; } catch (e) { return false; }
+  }
+
+  // ---------- keeping each student's beat, for the Arrangement Studio ----------
+  // beats: [{ id, name, band, grid }] inside monsterBandSettings, so Save session carries them too
+  var keep = D.createElement('div'); keep.id = 'keepBar';
+  keep.innerHTML = '<form id="keepForm" autocomplete="off"><input type="text" id="keepName" maxlength="30" placeholder="Student name" aria-label="Student name"><button type="submit">Keep beat</button></form><button type="button" id="keepShow" aria-expanded="false">Beats</button>';
+  ms.domElement.appendChild(keep);
+  var keepList = D.createElement('div'); keepList.id = 'keepList'; keepList.hidden = true; D.body.appendChild(keepList);
+  var keepCss = D.createElement('style');
+  keepCss.textContent = '#keepBar{position:absolute;top:5px;left:max(14px, env(safe-area-inset-left, 0px));z-index:7}#keepBar,#keepForm{display:flex;gap:8px;align-items:center;margin:0}' +
+    '#keepBar input,#keepBar button,#keepList button{font:600 13px Poppins,Helvetica,Arial,sans-serif;color:#444;background:#fff;border:0;border-radius:16px;padding:7px 13px;box-shadow:0 1px 3px rgba(0,0,0,.18)}#keepBar button,#keepList button{cursor:pointer}#keepBar input{width:150px;user-select:text;-webkit-user-select:text}' +
+    '#keepForm button{background:#e8413b;color:#fff}#keepBar :focus-visible,#keepList :focus-visible{outline:2px solid #42a5f5;outline-offset:2px}' +
+    '#keepList{position:absolute;left:14px;bottom:' + (SEQ_H + 8) + 'px;z-index:60;width:280px;max-height:55vh;overflow:auto;background:#fff;border-radius:16px;box-shadow:0 6px 30px rgba(0,0,0,.22);padding:10px;font:600 14px Poppins,Helvetica,Arial,sans-serif;color:#444}#keepList[hidden]{display:none}#keepList p{margin:6px;font-weight:400;line-height:1.5}' +
+    '#keepList div{display:flex;gap:8px;padding:3px;align-items:center}#keepList div button:first-child{flex:1;text-align:left;box-shadow:none;background:#f5f5f5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#keepList small{color:#777;font-weight:400}' +
+    '@media (max-width:900px){#keepBar input{width:104px}}@media (max-width:760px){#keepBar{top:auto;bottom:calc(100% + 6px)}}';
+  D.head.appendChild(keepCss);
+  [keep, keepList].forEach(function (el) { ['mousedown', 'touchstart'].forEach(function (ev) { el.addEventListener(ev, function (e) { e.stopPropagation(); }); }); });
+  var BAND_NAMES = { kit: 'Monsters', timpani: 'Monkeys', woodblock: 'Robots', conga: 'Birds' };
+  function sayKeep(msg) { toast.textContent = msg; toast.classList.add('on'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { toast.classList.remove('on'); }, 2200); }
+  function keptBeats() { var b = readSettings().beats; return Array.isArray(b) ? b : []; }
+  function showKept() {
+    var list = keptBeats(); D.getElementById('keepShow').textContent = list.length ? 'Beats (' + list.length + ')' : 'Beats';
+    keepList.textContent = '';
+    if (!list.length) { var p = D.createElement('p'); p.textContent = 'No beats kept yet. Make a beat, type the student name, and press Keep beat.'; keepList.appendChild(p); }
+    list.forEach(function (o) {
+      var row = D.createElement('div'), open = D.createElement('button'), del = D.createElement('button'), sm = D.createElement('small');
+      open.textContent = o.name + ' '; sm.textContent = BAND_NAMES[o.band] || ''; open.appendChild(sm); open.title = 'Show this beat';
+      del.textContent = '\u00d7'; del.title = 'Remove ' + o.name; del.setAttribute('aria-label', 'Remove ' + o.name);
+      open.onclick = function () {
+        gridSlots().forEach(function (r, i) { r.forEach(function (sl, b) { sl.__setBeat(((o.grid || [])[i] || '')[b] === '1', true); }); });
+        bands.forEach(function (bd, i) { if (bd.key === o.band) { carousel.setActive(i); setBand(i); } });
+      };
+      del.onclick = function () {
+        if (del.textContent !== 'Sure?') { del.textContent = 'Sure?'; setTimeout(function () { del.textContent = '\u00d7'; }, 2500); return; }
+        saveSettings({ beats: keptBeats().filter(function (x) { return x.id !== o.id; }) }); showKept();
+      };
+      row.appendChild(open); row.appendChild(del); keepList.appendChild(row);
+    });
+  }
+  D.getElementById('keepForm').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var inp = D.getElementById('keepName'), name = inp.value.trim(); saveGrid();
+    var g = JSON.parse(lastGrid || '[]');
+    if (g.join('').indexOf('1') < 0) { sayKeep('Tap some beats into the grid first'); return; }
+    if (!name) { sayKeep('Type the student name first'); inp.focus(); return; }
+    var ok = saveSettings({ beats: keptBeats().concat([{ id: Date.now(), name: name, band: bands[carousel.activeChildIndex].key, grid: g }]) });
+    sayKeep(ok ? 'Kept ' + name + ': now in the Arrangement Studio' : 'This browser is too full to keep it'); if (!ok) return;
+    inp.value = ''; inp.blur(); showKept();
+  });
+  D.getElementById('keepShow').addEventListener('click', function () { keepList.hidden = !keepList.hidden; this.setAttribute('aria-expanded', String(!keepList.hidden)); this.blur(); });
+
   // ---------- which band is playing: same beat, different monsters and instruments ----------
   ms.setActiveSequencer(seq);
   var symbolRows = [].slice.call(seq.domElement.querySelectorAll('.row')).map(function (r) { return [].slice.call(r.querySelectorAll('.symbol')); });
@@ -37864,13 +37920,14 @@ window.__installMods = function (ctx) {
     });
     ctx.pairs.forEach(function (p) { p.characterBig.stopBobbing(); p.characterSmall.stopBobbing(); });
     extraChars.forEach(function (x) { x.ch.stopBobbing(); });
-    try { localStorage.setItem('monsterBandSettings', JSON.stringify({ band: b.key })); } catch (e) {}
+    saveSettings({ band: b.key });
   }
   ms.sequencers.forEach(function (q) {
     q.ownSampler = q.sampler; q.ownListeners = q.listeners;
     q.symbolImages = q.slotElements.map(function (row) { return row[0].__symbol.style.backgroundImage; });
   });
   window.__onBand = setBand;
+  showKept();
 
   // open on the band that was playing last time, or the drum kit
   var startBand = KIT;
@@ -38247,7 +38304,7 @@ window.__installMods = function (ctx) {
 
 } )();
 </script>
-<script src="../session.js" data-app="monster-band" data-name="Monster Band" data-what="beat" data-pieces="monsterBandGrid" data-settings="monsterBandSettings" data-after="bandClear"></script>
+<script src="../session.js" data-app="monster-band" data-name="Monster Band" data-what="beats" data-pieces="monsterBandGrid" data-settings="monsterBandSettings" data-after="bandClear"></script>
 <!--
 Built from Chrome Music Lab "Rhythm" (Google Creative Lab, Apache License 2.0,
 https://github.com/googlecreativelab/chrome-music-lab) with Monster Band additions.
