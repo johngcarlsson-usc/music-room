@@ -11,7 +11,7 @@
 /* Layout: controls along the top, the class's pieces down the left, the big score in the middle, the piano along the bottom. */
 :root {
   --paper: #fff; --ink: #26303b; --ink-soft: #66727f; --edge: #e1e5ea; --hover: #f1f4f7; --focus: #3d7be0; --accent: #0f9b8e;
-  --beat: #e8413b; --sticker: #d93f7e; --draw: #5b5fe8; --keys: #1f9d55;
+  --beat: #e8413b; --sticker: #d93f7e; --draw: #5b5fe8; --keys: #1f9d55; --groove: #c46f00;
   --font-display: "Fredoka", "Baloo 2", "Comic Sans MS", system-ui, sans-serif;
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   color-scheme: light;
@@ -69,7 +69,7 @@ select { border: 1px solid var(--edge); background: #fff; border-radius: 10px; p
 .card .x { position: absolute; right: 2px; top: 0; width: 22px; height: 22px; border: 0; border-radius: 50%; background: rgba(255,255,255,.9); font-size: 15px; line-height: 1; padding: 0; opacity: 0; }
 .card:hover .x, .card .x:focus-visible { opacity: 1; }
 .card .used { position: absolute; left: 3px; bottom: 3px; background: var(--accent); color: #fff; border-radius: 99px; font: 700 11px/18px var(--font-display); min-width: 18px; text-align: center; padding: 0 4px; }
-.card.beat, .block.beat { --c: var(--beat); } .card.sticker, .block.sticker { --c: var(--sticker); } .card.draw, .block.draw { --c: var(--draw); } .card.keys, .block.keys { --c: var(--keys); }
+.card.beat, .block.beat { --c: var(--beat); } .card.sticker, .block.sticker { --c: var(--sticker); } .card.draw, .block.draw { --c: var(--draw); } .card.keys, .block.keys { --c: var(--keys); } .card.groove, .block.groove { --c: var(--groove); }
 #tray .foot { padding: 8px 10px; border-top: 1px solid var(--edge); display: flex; flex-wrap: wrap; gap: 6px; }
 #tray .foot button { flex: 1; border: 1px solid var(--edge); background: #fff; border-radius: 10px; padding: 8px; font-size: 13px; }
 
@@ -430,11 +430,60 @@ const load = (key, fb) => { try { const v = localStorage.getItem(key); return v 
 const blank = () => ({ clips: [], blocks: [], rows: Array.from({ length: 8 }, () => ({ mute: false, vol: 1 })), bars: 16, tempo: 100, key: 0, loop: false, zoom: 88, patch: "piano", pvol: 1, tidy: true, hidden: [] });
 const P = Object.assign(blank(), load(PROJECT, {}));
 P.clips = (P.clips || []).filter(c => c && c.sid && c.type);
-P.blocks = (P.blocks || []).filter(b => b && P.clips.some(c => c.sid === b.sid));
 if (!PATCHES[P.patch]) P.patch = "piano";
 let uid = Date.now();
 const newId = () => ++uid;
-const clipOf = sid => P.clips.find(c => c.sid === sid);
+/* Ready-made rhythms. One line per drum: x is a hit, o is a soft hit. A bar is 16 characters (or 12, for a swinging feel).
+   Drums: K kick, S snare, H hi-hat, O open hi-hat, k deep kick, C clap, h tick, B cowbell, R shaker. */
+const GROOVE_DRUMS = { K: ["drums", 0], S: ["drums", .3], H: ["drums", .6], O: ["drums", .9], k: ["kit808", 0], C: ["kit808", .3], h: ["kit808", .6], B: ["kit808", .9], R: ["shaker", .5] };
+const groove = (id, label, bars, per, lines) => ({ type: "groove", sid: "groove-" + id, label, bars, per, lines });
+const GROOVES = [
+  groove("rock", "Basic rock", 1, 16, {
+    H: "x.o.x.o.x.o.x.o.",
+    S: "....x.......x...",
+    K: "x.......x......." }),
+  groove("rock2", "Driving rock", 2, 16, {
+    O: "..............................x.",
+    H: "x.o.x.o.x.o.x.o.x.o.x.o.x.o.x...",
+    S: "....x.......x.......x.......x...",
+    K: "x.....x.x.......x..x..x.x.x....." }),
+  groove("funk", "Syncopated funk", 2, 16, {
+    O: "..............x.................",
+    H: "xoxoxoxoxoxoxo..xoxoxoxoxoxoxoxo",
+    S: "....x..o.o..x..o....x..o.o.ox...",
+    K: "x..x..x...x..x..x..x......xx..x." }),
+  groove("offbeat", "Off-beat bounce", 2, 16, {
+    h: "..x...x...x...x...x...x...x...x.",
+    B: "x..x..x...x.x...x..x..x...x.x.xx",
+    C: "....x.......x.......x.......x...",
+    k: "x..x..x.......x.x..x..x....x...." }),
+  groove("hiphop", "Hip hop", 2, 16, {
+    h: "x.x.x.x.x.xxx.x.x.x.x.x.xxx.x.x.",
+    C: "....x.......x.......x.......x...",
+    k: "x......x..x.....x.x....x..x....." }),
+  groove("dance", "Dance floor", 1, 16, {
+    O: "..x...x...x...x.",
+    C: "....x.......x...",
+    k: "x...x...x...x..." }),
+  groove("island", "Island beat", 1, 16, {
+    R: "x.o.x.o.x.o.x.o.",
+    S: "...x..x....x..x.",
+    K: "x...x...x...x..." }),
+  groove("latin", "Latin clave", 2, 16, {
+    R: "x.oox.oox.oox.oox.oox.oox.oox.oo",
+    B: "x.....x.....x.......x...x.......",
+    K: "x.....x.x.....x.x.....x.x.....x." }),
+  groove("shuffle", "Swing shuffle", 1, 12, {
+    H: "x.ox.ox.ox.o",
+    S: "...x.....x..",
+    K: "x.....x.o..." }),
+  groove("sleigh", "Sleigh ride", 1, 16, {
+    R: "x.oox.oox.oox.oo",
+    h: "x...x...x...x...",
+    K: "x.......x......." })
+];
+const clipOf = sid => P.clips.find(c => c.sid === sid) || GROOVES.find(c => c.sid === sid);
+P.blocks = (P.blocks || []).filter(b => b && clipOf(b.sid));
 let warned = -1e9;
 function persist() { try { localStorage.setItem(PROJECT, JSON.stringify(P)); } catch (e) { if (performance.now() - warned > 8000) { warned = performance.now(); toast("This browser is too full to remember any more. Remove some pieces."); } } }
 window.addEventListener("session-save", persist);
@@ -575,6 +624,9 @@ function events(clip, tf) {
     clip.stickers.forEach(s => { const c = back ? 31 - s.c : s.c, r = flip ? 14 - s.r : s.r; if (clip.snd[s.col]) out[c].push({ k: "i", id: clip.snd[s.col], m: midi(r), v: .9, d: 2 }); });
   } else if (clip.type === "beat") {
     for (let r = 0; r < 6; r++) for (let c = 0; c < 8; c++) if (clip.grid[flip ? 5 - r : r][back ? 7 - c : c] === "1") out[c].push({ k: "b", key: BANDS[clip.band][r] });
+  } else if (clip.type === "groove") {
+    const len = clip.bars * clip.per;
+    Object.entries(clip.lines).forEach(([d, line]) => { for (let i = 0; i < len; i++) { const ch = line[back ? len - 1 - i : i]; if (ch === ".") continue; const at = i * STEPS / clip.per, s = Math.floor(at); out[s].push({ k: "g", id: GROOVE_DRUMS[d][0], r: GROOVE_DRUMS[d][1], v: ch === "x" ? .85 : .35, fr: at - s }); } });
   } else if (clip.type === "keys") {
     clip.notes.forEach(o => { const t = Math.max(0, back ? n - o.t - o.d : o.t), s = Math.floor(t); if (s < n) out[s].push({ k: "p", p: PATCHES[o.p] ? o.p : "piano", m: o.m - keyShift(clip.key || 0), v: o.v, d: o.d, fr: t - s }); });
   }
@@ -588,6 +640,7 @@ function play(ev, time, vol) {
     if (ev.k === "i") inst(ev.id)(noteName(ev.m + keyShift(P.key)), Math.min(1, ev.v * vol), .5, time, Math.min(ev.d * step, 4));
     else if (ev.k === "d") { const id = ev.kit + ev.key; if (lastDrum[id] === time) return; lastDrum[id] = time; const f = drumKit(ev.kit)[ev.key]; if (f) f(time, Math.min(1, ev.v * vol)); }
     else if (ev.k === "b") { const buf = monsterBuf[ev.key]; if (buf) new Tone.ToneBufferSource({ url: buf }).connect(BUS).start(time, 0, undefined, .9 * vol); }
+    else if (ev.k === "g") inst(ev.id)("C4", Math.min(1, ev.v * vol), ev.r, time + ev.fr * step, .1);
     else if (ev.k === "p") patch(ev.p).triggerAttackRelease(noteName(ev.m + keyShift(P.key) + patchShift(ev.p)), Math.max(.06, ev.d * step), time + ev.fr * step, Math.min(1, ev.v * vol));
   } catch (e) {}
 }
@@ -690,17 +743,18 @@ function thumb(c) {
   if (c.type === "sticker") { const col = { y: "#f2e01f", p: "#f6648c", g: "#55c43c" }; for (let r = 0; r < 7; r++) for (let x = 0; x < 8; x++) { const ch = c.cells[r * 8 + x], px = 10 + x * 20, py = 8 + r * 14; if (ch === ".") dot(px, py, 1.3, "#ccd4dc"); else if (r > 4) { g.strokeStyle = "#1976d2"; g.lineWidth = 3; g.beginPath(); g.moveTo(px - 5, py - 5); g.lineTo(px + 5, py + 5); g.moveTo(px + 5, py - 5); g.lineTo(px - 5, py + 5); g.stroke(); } else dot(px, py, 6.5, col[ch]); } }
   if (c.type === "beat") { const col = ["#1e5fa8", "#f2b51f", "#42a5f5", "#ef6a3a", "#b36ae2", "#ff7eb6"]; c.grid.forEach((row, r) => [...row].forEach((ch, x) => dot(10 + x * 20, 9 + r * 16.4, ch === "1" ? 7 : 1.3, ch === "1" ? col[r] : "#ccd4dc"))); }
   if (c.type === "draw") { for (let r = 0; r < 15; r++) for (let x = 0; x < 32; x++) if (c.cells[r * 32 + x] !== ".") { g.fillStyle = "#5b5fe8"; g.fillRect(x * 10, r * 6.6, 10, 6); } }
+  if (c.type === "groove") { cv.width = 160 * c.bars; const rows = Object.entries(c.lines), n = c.bars * c.per, k = cv.width / n, rh = 92 / rows.length, col = { K: "#c46f00", k: "#c46f00", S: "#e8413b", C: "#e8413b", B: "#5b5fe8" }; rows.forEach(([d, line], r) => [...line].forEach((ch, i) => { g.fillStyle = ch === "." ? (i % (c.per / 4) ? "#f1f4f7" : "#dde3ea") : col[d] || "#1f9d8e"; g.globalAlpha = ch === "o" ? .45 : 1; g.fillRect(i * k + 1, 4 + r * rh + 2, k - 2, rh - 4); })); g.globalAlpha = 1; }
   if (c.type === "keys") { const ms = c.notes.map(o => o.m), lo = Math.min(...ms) - 2, hi = Math.max(...ms) + 2, k = W / (c.bars * 8); c.notes.forEach(o => { g.fillStyle = PITCH_COLORS[o.m % 12]; g.fillRect(o.t * k, 88 - (o.m - lo) / (hi - lo) * 84, Math.max(4, o.d * k), 8); }); }
   return thumbs[c.sid] = cv.toDataURL();
 }
 const nameHTML = c => c.name && !c.who ? `<img alt="" src="${esc(c.name)}" draggable="false">` : `<span>${esc(c.label)}</span>`;
 const bgOf = c => `background-image:url(&quot;${esc(thumb(c))}&quot;)`;
-const TABS = { all: "All", beat: "Beats", sticker: "Stickers", draw: "Drawings", keys: "Piano" };
+const TABS = { all: "All", beat: "Beats", sticker: "Stickers", draw: "Drawings", keys: "Piano", groove: "Rhythms" };
 let tab = "all", onlyTodo = false;
 const timesUsed = c => P.blocks.filter(b => b.sid === c.sid).length;
 function renderTray() {
   $("tabs").innerHTML = "";
-  Object.entries(TABS).forEach(([k, label]) => { const n = P.clips.filter(c => c.type === k).length, b = document.createElement("button"); b.textContent = n ? `${label} ${n}` : label; b.setAttribute("aria-pressed", String(tab === k)); b.onclick = () => { tab = k; renderTray(); }; $("tabs").append(b); });
+  Object.entries(TABS).forEach(([k, label]) => { const n = (k === "groove" ? GROOVES : P.clips).filter(c => c.type === k).length, b = document.createElement("button"); b.textContent = n ? `${label} ${n}` : label; b.setAttribute("aria-pressed", String(tab === k)); b.onclick = () => { tab = k; renderTray(); }; $("tabs").append(b); });
   const box = $("cards"), top = box.scrollTop; box.innerHTML = "";
   const kids = P.clips.filter(c => c.type !== "keys"), todo = kids.filter(c => !timesUsed(c)).length, go = $("togo");
   if (!todo) onlyTodo = false;
@@ -710,14 +764,14 @@ function renderTray() {
   kids.forEach(c => { const nm = c.type === "beat" ? c.label : c.who; if (nm) { const k = nm.toLowerCase(); people[k] = people[k] || { nm, in: false }; if (timesUsed(c)) people[k].in = true; } });
   const out = Object.values(people).filter(x => !x.in).map(x => x.nm);
   if (out.length) go.innerHTML += `<small class="who"><b>Students still to go:</b> ${esc(out.join(", "))}</small>`;
-  const show = P.clips.filter(c => (tab === "all" || c.type === tab) && (!onlyTodo || (c.type !== "keys" && !timesUsed(c))));
+  const show = P.clips.filter(c => (tab === "all" || c.type === tab) && (!onlyTodo || (c.type !== "keys" && !timesUsed(c)))).concat(!onlyTodo && tab === "groove" ? GROOVES : []);
   if (!show.length && onlyTodo) box.innerHTML = "<p>All of these are in the song.</p>";
   else if (!show.length) box.innerHTML = tab === "keys" ? "<p>Press Record and play the piano. Your part shows up here.</p>" : '<p>Nothing here yet. Pieces made on this computer show up by themselves:</p><p><a href="../monster-band/" target="_blank">Monster Band</a>: type a name and press Keep beat</p><p><a href="../sticker-song/" target="_blank">Sticker Song</a>: scan the sheets</p><p><a href="../draw-song/" target="_blank">Draw a Song</a>: scan the drawings</p>';
   show.forEach(c => {
-    const d = document.createElement("div"), n = timesUsed(c); d.className = "card " + c.type + (!n && c.type !== "keys" ? " todo" : ""); d.dataset.sid = c.sid; d.tabIndex = 0;
+    const d = document.createElement("div"), n = timesUsed(c); d.className = "card " + c.type + (!n && c.type !== "keys" && c.type !== "groove" ? " todo" : ""); d.dataset.sid = c.sid; d.tabIndex = 0;
     d.title = (c.type === "beat" ? BAND_NAMES[c.band] + ". " : "") + "Click to hear it, drag it onto the score";
-    d.innerHTML = `<div class="nm">${nameHTML(c)}</div><div class="th" style="${bgOf(c)}"></div>${n ? `<span class="used" title="Times in the song">✓${n > 1 ? " ×" + n : ""}</span>` : ""}<button class="x" title="Remove from the studio" aria-label="Remove from the studio">×</button>`;
-    d.querySelector(".x").onclick = e => { e.stopPropagation(); snapshot(); P.blocks = P.blocks.filter(b => b.sid !== c.sid); P.clips = P.clips.filter(o => o.sid !== c.sid); if (c.type !== "keys") P.hidden.push(c.sid); persist(); renderAll(); toast("Removed. Press Undo to bring it back."); };
+    d.innerHTML = `<div class="nm">${nameHTML(c)}</div><div class="th" style="${bgOf(c)}"></div>${n ? `<span class="used" title="Times in the song">✓${n > 1 ? " ×" + n : ""}</span>` : ""}${c.type === "groove" ? "" : '<button class="x" title="Remove from the studio" aria-label="Remove from the studio">×</button>'}`;
+    if (c.type !== "groove") d.querySelector(".x").onclick = e => { e.stopPropagation(); snapshot(); P.blocks = P.blocks.filter(b => b.sid !== c.sid); P.clips = P.clips.filter(o => o.sid !== c.sid); if (c.type !== "keys") P.hidden.push(c.sid); persist(); renderAll(); toast("Removed. Press Undo to bring it back."); };
     d.onkeydown = e => { if (e.key === "Enter" && e.target === d) preview(c); };
     d.onpointerdown = e => { if (e.button || e.target.closest(".x")) return; beginDrag(e, { clip: c, card: d }); };
     box.append(d);
@@ -751,7 +805,7 @@ function renderScore() {
     });
     lanes.append(l);
   });
-  $("hint").textContent = P.blocks.length ? "" : "Drag pieces here. Left to right is time. Stack them to play together.";
+  $("hint").textContent = P.blocks.length ? "" : "Drag pieces here. Left to right is time. Stack them to play together. Need a beat? Look under Rhythms.";
   litKey = ""; renderTools(); drawHead();
 }
 function renderTools() {
@@ -762,7 +816,7 @@ function renderTools() {
   const c = clipOf(b.sid);
   btn("Hear it", "Play just this one", () => preview(c, b.tf));
   btn("Retrograde", "Play it backwards, right to left", turn("b"), (b.tf || "").includes("b"));
-  if (c.type !== "keys") btn("Inversion", "Turn it upside down, so high notes become low notes", turn("f"), (b.tf || "").includes("f"));
+  if (c.type !== "keys" && c.type !== "groove") btn("Inversion", "Turn it upside down, so high notes become low notes", turn("f"), (b.tf || "").includes("f"));
   btn("Copy", "Put a copy right after this one (Ctrl+D)", () => copyBlock(b));
   btn("Remove", "Take it off the score (Delete)", () => removeBlock(b));
   const y = RULER + b.row * RH; t.style.top = (b.row ? y - 38 : y + RH + 2) + "px"; t.style.left = HEADW + b.bar * BW + "px";
