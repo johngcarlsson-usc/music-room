@@ -26,7 +26,7 @@
   --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --top: calc(52px + env(safe-area-inset-top, 0px));
   --dock: calc(86px + env(safe-area-inset-bottom, 0px));
-  --stripH: 122px;
+  --stripH: 148px;
   color-scheme: light;
 }
 * { box-sizing: border-box; }
@@ -92,7 +92,7 @@ header.top h1 { margin: 0; font-family: var(--font-display); font-weight: 600; f
 
 /* the line-up */
 .strip { position: fixed; left: 0; right: 0; bottom: var(--dock); height: var(--stripH); background: var(--strip); border-top: 1px solid var(--edge); display: flex; align-items: center; gap: 10px; overflow-x: auto; overflow-y: hidden; padding: 0 max(16px, env(safe-area-inset-right, 0px)) 0 max(16px, env(safe-area-inset-left, 0px)); scrollbar-width: thin; }
-.card { flex: none; position: relative; width: 150px; height: 98px; border-radius: 14px; background: #fff; border: 2px solid var(--edge); display: grid; grid-template-rows: 34px 1fr; overflow: hidden; cursor: grab; touch-action: pan-x; }
+.card { flex: none; position: relative; width: 150px; height: 124px; border-radius: 14px; background: #fff; border: 2px solid var(--edge); display: grid; grid-template-rows: 34px 26px 1fr; overflow: hidden; cursor: grab; touch-action: pan-x; }
 .card:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .card.sel { border-color: var(--ink); }
 .card.playing { box-shadow: 0 0 0 3px var(--accent); border-color: var(--accent); }
@@ -103,10 +103,14 @@ header.top h1 { margin: 0; font-family: var(--font-display); font-weight: 600; f
 .card canvas { width: 100%; height: 100%; display: block; pointer-events: none; }
 .card .x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border-radius: 13px; border: 0; background: rgba(38,48,59,.85); color: #fff; font-size: 17px; line-height: 1; cursor: pointer; display: none; }
 .card.sel .x { display: block; }
+.card .who { width: 100%; min-width: 0; border: 0; border-bottom: 1px solid #eef0f3; background: #f6f7f9; padding: 0 8px; font-family: var(--font-display); font-weight: 600; font-size: 14px; color: var(--ink); text-align: center; cursor: text; user-select: text; -webkit-user-select: text; }
+.card .who:focus { outline: 2px solid var(--focus); outline-offset: -2px; background: #fff; }
+.card .who::placeholder { font-weight: 400; color: #98a2ad; }
+.card.mystery .who { visibility: hidden; }
 .card .prog { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--accent); width: 0; }
 .card.ghost { position: fixed; z-index: 30; pointer-events: none; box-shadow: 0 10px 30px rgba(0,0,0,.25); transform: rotate(-2deg); }
-.slot { flex: none; width: 150px; height: 98px; border-radius: 14px; border: 2px dashed var(--accent); background: #fff0f6; }
-.addcard { flex: none; width: 120px; height: 98px; border-radius: 14px; border: 2px dashed #c6ccd4; background: #fff; display: grid; place-items: center; text-align: center; font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink-soft); cursor: pointer; padding: 6px; }
+.slot { flex: none; width: 150px; height: 124px; border-radius: 14px; border: 2px dashed var(--accent); background: #fff0f6; }
+.addcard { flex: none; width: 120px; height: 124px; border-radius: 14px; border: 2px dashed #c6ccd4; background: #fff; display: grid; place-items: center; text-align: center; font-family: var(--font-display); font-weight: 600; font-size: 15px; color: var(--ink-soft); cursor: pointer; padding: 6px; }
 .addcard:hover { background: var(--hover); }
 .addcard svg { width: 26px; height: 26px; fill: currentColor; display: block; margin: 0 auto 2px; }
 
@@ -773,7 +777,7 @@ async function startScan() {
   } catch (e) { camMsg(cameraMessage(e)); }
 }
 function stopTracks() { if (scan.stream) scan.stream.getTracks().forEach(t => t.stop()); scan.stream = null; video.srcObject = null; }
-function stopScan() { state.scanning = false; stopTracks(); $("camwrap").hidden = true; $("turns").hidden = false; $("btn-scan").setAttribute("aria-pressed", "false"); renderStrip(); }
+function stopScan() { state.scanning = false; if (document.activeElement && document.activeElement.classList.contains("who")) document.activeElement.blur(); stopTracks(); $("camwrap").hidden = true; $("turns").hidden = false; $("btn-scan").setAttribute("aria-pressed", "false"); renderStrip(); }
 function cameraMessage(e) {
   if (!navigator.mediaDevices) return "This page can't use the camera here. Open it from the class website address.";
   if (e.name === "NotAllowedError") return "The camera is blocked. Click the camera icon in the address bar, choose Allow, then press Scan again.";
@@ -815,6 +819,7 @@ function addScanned() {
   const p = { id: nextId++, cells: res.cells, name: null };
   try { p.name = nameStrip(scan.img, res.H); } catch (e) {}
   pieces.push(p); selId = p.id; persist(); renderStrip(true);
+  if (!document.activeElement || !document.activeElement.classList.contains("who")) focusWho(p.id);   // ready to type this student's name
   scan.armed = false; scan.lastAdded = res.cells; scan.flash = performance.now(); $("cam-bar").hidden = true;
   camMsg(`Piece ${pieces.length} added. Next sheet!`, true);
   if (S.playOnScan && !state.playing) previewPiece(p); else chime();
@@ -984,14 +989,21 @@ function drawDots(cv, cells, hiCol = -1) {                                // a s
     g.beginPath(); g.arc(x, y, ch === "." ? Math.max(1.1, rad * .12) : rad, 0, 7); g.fillStyle = ch === "." ? "#cfd6dd" : STICKERS[ch].fill; g.fill();
   }
 }
+let whoTimer = 0;                                             // student names typed on the cards are kept in p.who
+function focusWho(id) { const w = strip.querySelector(`.card[data-id="${id}"] .who`); if (w) w.focus(); return !!w; }
 function renderStrip(scrollToSel) {
+  const a = document.activeElement, typing = a && a.classList.contains("who") ? { id: a.closest(".card").dataset.id, at: a.selectionStart } : null;
   strip.innerHTML = "";
   pieces.forEach((p, i) => {
     const c = document.createElement("div"); c.className = "card"; c.dataset.id = p.id; c.setAttribute("role", "listitem"); c.tabIndex = 0;
     c.setAttribute("aria-label", `Piece ${i + 1}`);
-    c.innerHTML = `<span class="num">${i + 1}</span><div class="nm">${p.name ? `<img alt="" src="${p.name}">` : `<span>Piece ${i + 1}</span>`}</div><canvas></canvas><button class="x" title="Remove this piece" aria-label="Remove piece ${i + 1}">×</button><i class="prog"></i>`;
+    c.innerHTML = `<span class="num">${i + 1}</span><div class="nm">${p.name ? `<img alt="" src="${p.name}">` : `<span>Piece ${i + 1}</span>`}</div><input class="who" type="text" maxlength="30" placeholder="Type a name" autocomplete="off" spellcheck="false" aria-label="Student name for number ${i + 1}"><canvas></canvas><button class="x" title="Remove this piece" aria-label="Remove piece ${i + 1}">×</button><i class="prog"></i>`;
+    const who = c.querySelector(".who"); who.value = p.who || "";
+    who.oninput = () => { p.who = who.value; clearTimeout(whoTimer); whoTimer = setTimeout(persist, 400); };
+    who.onchange = () => { who.value = p.who = who.value.trim(); clearTimeout(whoTimer); persist(); };
     strip.append(c);
   });
+  if (typing) { const w = strip.querySelector(`.card[data-id="${typing.id}"] .who`); if (w) { w.focus({ preventScroll: true }); w.setSelectionRange(typing.at, typing.at); } }
   const add = (html, title, fn) => { const b = document.createElement("button"); b.className = "addcard"; b.innerHTML = html; b.title = title; b.onclick = fn; strip.append(b); };
   add('<span><svg viewBox="0 0 24 24"><path d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9zm3 5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z"/></svg>Scan sheets</span>', "Scan sheets with the camera", () => startScan());
   add('<span><svg viewBox="0 0 24 24"><path d="M11 5h2v6h6v2h-6v6h-2v-6H5v-2h6z"/></svg>Empty piece</span>', "Add an empty piece to fill in by tapping", () => { snapshot(); const p = { id: nextId++, cells: ".".repeat(NCELLS), name: null }; pieces.splice(Math.max(-1, idx(selId)) + 1, 0, p); selId = p.id; persist(); if (state.scanning) stopScan(); renderStrip(true); });
@@ -1013,6 +1025,7 @@ let drag = null;
 strip.addEventListener("pointerdown", e => {
   const card = e.target.closest(".card"); if (!card || e.button > 0 || game.on) return;
   if (e.target.closest(".x")) { removePiece(+card.dataset.id); return; }
+  if (e.target.closest(".who")) return;                       // clicking in the name box types, it does not drag
   drag = { card, id: +card.dataset.id, x0: e.clientX, y0: e.clientY, pid: e.pointerId, on: false };
 });
 window.addEventListener("pointermove", e => {
@@ -1046,6 +1059,11 @@ function endDrag(e) {
 window.addEventListener("pointerup", endDrag); window.addEventListener("pointercancel", endDrag);
 strip.addEventListener("keydown", e => {
   const card = e.target.closest(".card"); if (!card) return;
+  if (e.target.closest(".who")) {
+    if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); const n = pieces[idx(+card.dataset.id) + 1]; e.target.blur(); if (n) focusWho(n.id); }
+    if (e.key === "Escape") { e.stopPropagation(); e.target.blur(); }
+    return;
+  }
   const id = +card.dataset.id, i = idx(id);
   if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); selId = id; markStrip(false); previewPiece(sel()); }
   if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && e.altKey) {
