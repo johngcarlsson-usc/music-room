@@ -36169,7 +36169,7 @@ musicbox.Sequencer.prototype.triggerSample = function( track, vel ) {
     if ( vel === undefined ) {
         vel = 1;
     }
-    Tone.Transport.clear( this.intervalID );
+    if ( !this.playing ) Tone.Transport.clear( this.intervalID );
     this.sampler.volume.value = 0; // volume is in dB so this actually unmutes
     this.sampler.triggerAttackRelease( this.trackNames[ track ], '1n', Tone.context.currentTime, vel );  
 };
@@ -37118,7 +37118,7 @@ window.__installMods = function (ctx) {
   ms.sequencers.forEach(function (q) {
     // the original monsters' strikes and the grid's note pops
     q.listeners = q.listeners.map(function (fn) {
-      return function (t) { if (q.playing && AV.delay) setTimeout(function () { fn(t); }, AV.delay); else fn(t); };
+      return function (t) { if (ms.playing && AV.delay) setTimeout(function () { fn(t); }, AV.delay); else fn(t); };
     });
     for (var tr in q.animateNoteListeners) {
       q.animateNoteListeners[tr] = q.animateNoteListeners[tr].map(function (fn) {
@@ -37152,6 +37152,7 @@ window.__installMods = function (ctx) {
     showDelay(); e.preventDefault();
   });
 
+  var GK = 1.5;          // a giant is 1.5x the big drummer
   var base = M.config.kit.characterSmall, big = M.config.kit.characterBig;
   var extraChars = [];   // {ch, bobOffset}
   var extraTracks = [];  // {track, symbols, hit(time, millis)}
@@ -37310,7 +37311,7 @@ window.__installMods = function (ctx) {
   horn.addChild(bell); horn.addChild(bulb); horn.position.set(50, -70); horn.rotation = -0.35; horn.scale.set(1.3);
   hornCh.groups.armRight.addChild(horn);
   pair.addChild(hornCh.container);
-  extraChars.push({ ch: hornCh, bob: 0.15 }); band.push(hornCh);
+  extraChars.push({ ch: hornCh, bob: 0.15, band: KIT }); band.push(hornCh);
   function squeeze(delay) {
     after(delay, function () {
       TweenLite.fromTo(bulb.scale, 0.45, { x: 0.38, y: 0.68 }, { x: 0.55, y: 0.55, ease: Elastic.easeOut });
@@ -37318,7 +37319,7 @@ window.__installMods = function (ctx) {
     });
   }
   function honkNow() { hornCh.strikeBoth(0.085); squeeze(70); honk(actx.currentTime + 0.07); }
-  hornCh.on('up', function () { if (ms.activeSequencerIndex === KIT) honkNow(); });
+  hornCh.on('up', function () { if (carousel.activeChildIndex === KIT) honkNow(); });
 
   // =====================================================================
   // 2. Baby monster: diaper, striped tee, rattle
@@ -37373,10 +37374,10 @@ window.__installMods = function (ctx) {
   baby.groups.armLeft.addChild(rattleG);
   baby.container.position.set(2170, 1010); baby.container.scale.set(0.58);
   pair.addChild(baby.container);
-  extraChars.push({ ch: baby, bob: 0.25 }); band.push(baby);
+  extraChars.push({ ch: baby, bob: 0.25, band: KIT }); band.push(baby);
   function shake(delay) { after(delay, function () { TweenLite.fromTo(rattleSpr, 0.5, { rotation: -0.6 }, { rotation: 0, ease: Elastic.easeOut }); }); }
   function shakeNow() { baby.strikeBoth(0.085); shake(60); rattleSound(actx.currentTime + 0.06); }
-  baby.on('up', function () { if (ms.activeSequencerIndex === KIT) shakeNow(); });
+  baby.on('up', function () { if (carousel.activeChildIndex === KIT) shakeNow(); });
 
   // =====================================================================
   // 3. Giant with marching bass drum (head off the top of the screen)
@@ -37418,7 +37419,7 @@ window.__installMods = function (ctx) {
     var ball = new PIXI.Sprite(ballTex); ball.anchor.set(0.5); ball.scale.set(0.55); ball.position.set(s[1], s[2]); giant.groups[s[0]].addChild(ball);
   });
   pair.addChildAt(giant.container, 0);
-  extraChars.push({ ch: giant, bob: -0.05 });
+  extraChars.push({ ch: giant, bob: -0.05, band: KIT });
   function quake() {
     var b = D.body, t0 = performance.now(), dur = 400;
     (function f() {
@@ -37429,10 +37430,10 @@ window.__installMods = function (ctx) {
       requestAnimationFrame(f);
     })();
   }
-  function lookAtGiant() {
-    band.concat([conductorRef()]).forEach(function (x) {
+  function lookAtGiant(list) {
+    (list || band).forEach(function (x) {
       if (!x) return;
-      TweenLite.to(x.lookDirection, 0.15, { x: x === conductor ? 48 : -48, y: -14, ease: Quad.easeOut });
+      TweenLite.to(x.lookDirection, 0.15, { x: -48, y: -14, ease: Quad.easeOut });
       TweenLite.to(x.lookDirection, 0.5, { x: 0, y: 0, delay: 0.9, ease: Quad.easeInOut });
     });
   }
@@ -37445,7 +37446,7 @@ window.__installMods = function (ctx) {
     });
   }
   function boomNow() { giant.strikeBoth(0.085); thump(85); boomSound(actx.currentTime + 0.085); }
-  giant.on('up', function () { if (ms.activeSequencerIndex === KIT) boomNow(); });
+  giant.on('up', function () { if (carousel.activeChildIndex === KIT) boomNow(); });
 
   // =====================================================================
   // 4. Conductor on a podium; baton follows each beat
@@ -37521,15 +37522,153 @@ window.__installMods = function (ctx) {
   // ---------- rows (giant on top, then the original three, horn, rattle) ----------
   var firstRow = seq.domElement.querySelector('.row');
   var giantRow = makeRow(svgUrl('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><circle cx="20" cy="20" r="15" fill="#1e5fa8"/><circle cx="20" cy="20" r="12.5" fill="#e8413b"/><circle cx="20" cy="20" r="10" fill="#f4f4f0"/><path d="M20 13.5l1.9 4.2 4.5.4-3.4 3 1 4.5-4-2.4-4 2.4 1-4.5-3.4-3 4.5-.4z" fill="#e8413b"/></svg>'),
-    [true, false, false, false, false, false, false, false], boomNow, firstRow);
+    [true, false, false, false, false, false, false, false], function () { now().parts[0].now(); }, firstRow);
   var hornRow = makeRow(svgUrl('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><path d="M15 17.5h7c3 0 7-4 11-8v21c-4-4-8-8-11-8h-7z" fill="#f2b51f"/><ellipse cx="33" cy="20" rx="2.5" ry="10.5" fill="#c98410"/><circle cx="10" cy="20" r="7.5" fill="#e8413b"/></svg>'),
-    [false, false, false, false, false, false, false, false], honkNow);
+    [false, false, false, false, false, false, false, false], function () { now().parts[1].now(); });
   var rattleRow = makeRow(svgUrl('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect x="18" y="20" width="4.5" height="16" rx="2" fill="#f5c518"/><circle cx="20" cy="14" r="10" fill="#ff7eb6"/><circle cx="16" cy="11" r="1.8" fill="#fff"/><circle cx="23" cy="13" r="1.8" fill="#fff"/><circle cx="18" cy="18" r="1.8" fill="#fff"/></svg>'),
-    [false, true, false, true, false, true, false, true], shakeNow);
+    [false, true, false, true, false, true, false, true], function () { now().parts[2].now(); });
 
-  extraTracks.push({ row: giantRow, hit: function (time, millis) { boomSound(time); after(millis - 100, function () { giant.strikeBoth(0.1); }); thump(millis); } });
-  extraTracks.push({ row: hornRow, hit: function (time, millis) { honk(time); after(millis - 100, function () { hornCh.strikeBoth(0.1); }); squeeze(millis); } });
-  extraTracks.push({ row: rattleRow, hit: function (time, millis) { rattleSound(time); after(millis - 100, function () { baby.strikeBoth(0.1); }); shake(millis); } });
+  // =====================================================================
+  // The other three bands: a giant, a medium and a baby in each band's own look
+  // =====================================================================
+  var B0 = M.config.timpani, B2 = M.config.woodblock, B3 = M.config.conga;
+  function osc(type, f0, f1, t, dur, vol) {
+    var o = actx.createOscillator(), g = actx.createGain(); o.type = type;
+    o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.006); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    o.connect(g); g.toMaster(); o.start(t); o.stop(t + dur + 0.05); return o;
+  }
+  function hiss(t, dur, vol, type, freq, q) {
+    var n = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    n.buffer = noise(); f.type = type; f.frequency.value = freq; f.Q.value = q || 1;
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(vol, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    n.connect(f); f.connect(g); g.toMaster(); n.start(t, Math.random()); n.stop(t + dur + 0.05);
+  }
+  function soon(t) { return Math.max(t || 0, actx.currentTime); }
+  function gongSound(t) { t = soon(t); [[98, .34, 1.9], [147, .2, 1.6], [211, .16, 1.4], [293, .12, 1.1], [437, .08, .9], [622, .05, .7]].forEach(function (p) { osc('sine', p[0] * 1.03, p[0], t, p[2], p[1]); }); hiss(t, 0.5, 0.12, 'bandpass', 1800, 0.7); }
+  function barrelSound(t) { t = soon(t); osc('sine', 120, 62, t, 0.4, 0.6); [[233, .22, .35], [397, .18, .28], [641, .12, .22], [1010, .08, .16]].forEach(function (p) { osc('triangle', p[0], p[0] * 0.98, t, p[2], p[1]); }); hiss(t, 0.09, 0.35, 'bandpass', 1600, 1.2); }
+  function surdoSound(t) { t = soon(t); osc('sine', 105, 58, t, 0.7, 0.85); osc('triangle', 140, 60, t, 0.18, 0.25); hiss(t, 0.06, 0.25, 'lowpass', 600, 1); }
+  function trumpetSound(t) {
+    t = soon(t); var lp = actx.createBiquadFilter(), g = actx.createGain(); lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(700, t); lp.frequency.linearRampToValueAtTime(3600, t + 0.06); lp.frequency.linearRampToValueAtTime(1800, t + 0.3);
+    g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.2, t + 0.025); g.gain.setValueAtTime(0.18, t + 0.2); g.gain.exponentialRampToValueAtTime(0.0008, t + 0.34);
+    [1, 1.005].forEach(function (m) { var o = actx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(445 * m, t); o.frequency.linearRampToValueAtTime(466 * m, t + 0.04); o.connect(lp); o.start(t); o.stop(t + 0.4); });
+    lp.connect(g); g.toMaster();
+  }
+  function beepSound(t) { t = soon(t); [[880, 0], [1320, 0.07], [1047, 0.14]].forEach(function (p) { osc('square', p[0], p[0], t + p[1], 0.075, 0.26); }); }
+  function whistleSound(t) { t = soon(t); [0, 0.11].forEach(function (d, i) { var o = osc('sine', 2350, 2350, t + d, i ? 0.22 : 0.1, 0.34), v = actx.createOscillator(), vg = actx.createGain(); v.frequency.value = 38; vg.gain.value = 130; v.connect(vg); vg.connect(o.frequency); v.start(t + d); v.stop(t + d + 0.3); }); hiss(t, 0.28, 0.08, 'bandpass', 2400, 4); }
+  function jingleSound(t) { t = soon(t); [0, 0.06].forEach(function (d) { [4200, 5310, 6470, 7900].forEach(function (f) { osc('sine', f, f, t + d, 0.2, 0.06); }); hiss(t + d, 0.12, 0.22, 'highpass', 7000, 1); }); }
+  function ratchetSound(t) { t = soon(t); for (var i = 0; i < 6; i++) { hiss(t + i * 0.028, 0.022, 1.2, 'bandpass', 2100 + (i % 2) * 500, 2.5); osc('square', 900, 500, t + i * 0.028, 0.015, 0.06); } }
+  function maracaSound(t) { t = soon(t); hiss(t, 0.04, 0.2, 'bandpass', 5200, 1); hiss(t + 0.06, 0.09, 0.55, 'bandpass', 5800, 1.2); }
+
+  function disc(g, x, y, r, c) { g.fillStyle = c; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
+  function box(g, x, y, w, h, c) { g.fillStyle = c; g.fillRect(x, y, w, h); }
+  function oval(g, x, y, a, b, c) { g.fillStyle = c; g.beginPath(); g.ellipse(x, y, a, b, 0, 0, 7); g.fill(); }
+  var ART = {
+    gong: [600, 600, function (g) { disc(g, 300, 300, 290, '#b9811a'); disc(g, 300, 300, 262, '#e2ac34'); disc(g, 300, 300, 200, '#cf9725'); disc(g, 300, 300, 188, '#e8b945'); disc(g, 300, 300, 84, '#cf9725'); disc(g, 296, 294, 72, '#f5d06a'); }],
+    barrel: [480, 560, function (g) { box(g, 10, 40, 460, 480, '#8d9aa6'); box(g, 10, 40, 110, 480, '#a9b5bf'); box(g, 390, 40, 80, 480, '#74818d'); oval(g, 240, 515, 230, 40, '#74818d'); [160, 300, 430].forEach(function (y) { box(g, 0, y, 480, 24, '#5f6c78'); }); oval(g, 240, 48, 238, 44, '#5f6c78'); oval(g, 240, 46, 216, 34, '#c9d2d9'); g.fillStyle = '#f2b51f'; g.beginPath(); g.moveTo(240, 196); g.lineTo(300, 292); g.lineTo(180, 292); g.fill(); box(g, 233, 226, 14, 34, '#333'); box(g, 233, 268, 14, 12, '#333'); }],
+    surdo: [500, 600, function (g) { box(g, 15, 60, 470, 480, '#1f9d63'); oval(g, 250, 540, 235, 46, '#1f9d63'); g.fillStyle = '#ffd23f'; for (var i = 0; i < 5; i++) { var x = 15 + i * 94; g.beginPath(); g.moveTo(x, 470); g.lineTo(x + 47, 160); g.lineTo(x + 94, 470); g.fill(); } box(g, 5, 60, 490, 46, '#2d5fb3'); box(g, 5, 480, 490, 46, '#2d5fb3'); oval(g, 250, 526, 245, 44, '#2d5fb3'); oval(g, 250, 60, 245, 50, '#2d5fb3'); oval(g, 250, 58, 222, 40, '#fff6e3'); }],
+    trumpet: [420, 200, function (g) { g.fillStyle = '#f2b51f'; g.beginPath(); g.moveTo(40, 72); g.lineTo(270, 72); g.bezierCurveTo(340, 70, 370, 40, 400, 12); g.lineTo(400, 160); g.bezierCurveTo(370, 130, 340, 102, 270, 100); g.lineTo(40, 100); g.fill(); oval(g, 400, 86, 14, 74, '#d9930f'); g.strokeStyle = '#d9930f'; g.lineWidth = 22; g.strokeRect(110, 86, 150, 70); [140, 185, 230].forEach(function (x) { box(g, x - 13, 36, 26, 110, '#ffd560'); box(g, x - 18, 22, 36, 18, '#fff'); }); box(g, 10, 66, 36, 40, '#d9930f'); }],
+    beeper: [220, 260, function (g) { box(g, 104, 10, 12, 80, '#5f6c78'); disc(g, 110, 24, 22, '#ff5a52'); box(g, 10, 80, 200, 170, '#39465a'); box(g, 26, 96, 168, 60, '#7ff0c4'); g.strokeStyle = '#1d6d55'; g.lineWidth = 8; g.beginPath(); g.moveTo(36, 126); [66, 86, 106, 126, 150, 182].forEach(function (x, i) { g.lineTo(x, i % 2 ? 140 : 110); }); g.stroke(); ['#ff5a52', '#f2b51f', '#42a5f5'].forEach(function (c, i) { disc(g, 54 + i * 56, 204, 22, c); }); }],
+    whistle: [240, 180, function (g) { disc(g, 90, 108, 70, '#e8413b'); box(g, 84, 38, 150, 52, '#e8413b'); disc(g, 90, 108, 30, '#8f1f1c'); disc(g, 96, 112, 16, '#ffd23f'); box(g, 130, 34, 30, 26, '#8f1f1c'); g.strokeStyle = '#333'; g.lineWidth = 8; g.beginPath(); g.arc(20, 100, 16, 0, 7); g.stroke(); }],
+    jingle: [260, 260, function (g) { g.strokeStyle = '#c0392b'; g.lineWidth = 26; g.beginPath(); g.arc(130, 130, 84, 0, 7); g.stroke(); for (var i = 0; i < 7; i++) { var a = i * 0.8976, x = 130 + Math.cos(a) * 88, y = 130 + Math.sin(a) * 88; disc(g, x, y, 32, '#d9930f'); disc(g, x - 2, y - 3, 28, '#ffd23f'); box(g, x - 16, y + 4, 32, 6, '#7a5200'); } }],
+    ratchet: [220, 280, function (g) { box(g, 46, 130, 26, 145, '#8a5a2b'); box(g, 20, 40, 190, 86, '#c98a4b'); box(g, 60, 62, 142, 42, '#5d3a18'); g.fillStyle = '#f2b51f'; for (var i = 0; i < 10; i++) { g.save(); g.translate(60, 84); g.rotate(i * 0.628); g.fillRect(-10, -52, 20, 22); g.restore(); } disc(g, 60, 84, 36, '#f2b51f'); disc(g, 60, 84, 14, '#8a5a2b'); }],
+    maraca: [150, 290, function (g) { box(g, 64, 140, 22, 140, '#8a5a2b'); oval(g, 75, 86, 66, 82, '#2fa36b'); box(g, 12, 66, 126, 16, '#ffd23f'); box(g, 12, 96, 126, 16, '#e8413b'); oval(g, 52, 46, 14, 20, 'rgba(255,255,255,.5)'); }]
+  };
+  function art(name) { var a = ART[name]; return new PIXI.Sprite(canvasTex(a[0], a[1], a[2])); }
+  function icon(body) { return svgUrl('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40">' + body + '</svg>'); }
+
+  // a new monster from a band's own parts, without its instrument
+  function cousin(src, hue, x, foot, scale, extra) {
+    var o = { eyes: src.eyes, body: src.body, legs: src.legs, face: src.face, armLeft: src.armLeft, armRight: src.armRight,
+      strikeBoth: { anticipation: 0.2 }, hitbox: { all: { x: -150, y: -550, width: 750, height: 1050 } } };
+    for (var k in extra || {}) o[k] = extra[k];
+    var ch = new M.Character(o);
+    ['body', 'legs', 'armLeft', 'armRight'].forEach(function (k) { ch.sprites[k].texture = recolor(ch.sprites[k].texture, hue); });
+    var lg = ch.sprites.legs;
+    ch.container.scale.set(scale);
+    ch.container.position.set(x - ch.sprites.body.position.x * scale, foot - (lg.position.y + lg.texture.height / 2) * scale);
+    return ch;
+  }
+  // put something in a hand and keep it at the given tilt while the arm rests
+  function hold(ch, side, name, x, y, tilt, scale, ax, ay) {
+    var arm = ch.groups['arm' + side], g = new PIXI.Container(), sp = art(name);
+    sp.anchor.set(ax, ay); sp.scale.set(scale); g.addChild(sp); g.position.set(x, y); g.rotation = tilt - arm.rotation; arm.addChild(g); return sp;
+  }
+  function pulse(sp, delay) { var s = sp.scale.x; after(delay, function () { TweenLite.fromTo(sp.scale, 0.45, { x: s * 1.3, y: s * 0.8 }, { x: s, y: s, ease: Elastic.easeOut }); }); }
+  function wiggle(sp, delay) { after(delay, function () { TweenLite.fromTo(sp, 0.5, { rotation: -0.6 }, { rotation: 0, ease: Elastic.easeOut }); }); }
+  function diaperOn(ch, w, h, dy) {
+    var d = new PIXI.Sprite(diaper.texture), lg = ch.sprites.legs, b = ch.groups.body;
+    d.anchor.set(0.5, 0); d.width = w; d.height = h; d.position.set(ch.sprites.body.position.x, lg.position.y + dy);
+    b.addChildAt(d, b.getChildIndex(ch.sprites.body) + 1);
+  }
+
+  function buildBand(i, def) {
+    var p = carousel.children[i], src = ctx.pairs[i];
+    [src.characterBig, src.characterSmall].forEach(function (c, k) { c.container.position.x += def.shift[k]; c.container.position.y += def.lift || 0; });
+    var G = cousin(def.big, def.hue[0], -600, 1301, GK, def.sticks && { stickLeft: def.big.stickLeft, stickRight: def.big.stickRight });
+    var inst = art(def.giant.art); inst.anchor.set(0.5); inst.scale.set(def.giant.scale); inst.position.set(G.sprites.body.position.x + (def.giant.x || 0), def.giant.y);
+    G.groups.body.addChildAt(inst, G.groups.body.getChildIndex(G.groups.armLeft));
+    var m = cousin(def.kid, def.hue[1], 1753, 1224, def.kidScale[0]), c = cousin(def.kid, def.hue[2], 2257, 1186, def.kidScale[1]);
+    diaperOn(c, def.diaper[0], def.diaper[1], def.diaper[2]);
+    var mi = hold.apply(null, [m].concat(def.mediumHold)), ci = hold.apply(null, [c].concat(def.babyHold));
+    p.addChildAt(G.container, 0); p.addChild(m.container); p.addChild(c.container);
+    var friends = [src.characterBig, src.characterSmall, m, c], gx = G.container.position.x, gs = def.giant.scale;
+    extraChars.push({ ch: G, bob: -0.05, band: i }, { ch: m, bob: 0.15, band: i }, { ch: c, bob: 0.25, band: i });
+    function thud(delay) {
+      after(delay, function () {
+        TweenLite.fromTo(inst.scale, 0.5, { x: gs * 1.08, y: gs * 1.08 }, { x: gs, y: gs, ease: Elastic.easeOut });
+        TweenLite.fromTo(G.container.position, 0.35, { x: gx - 12 }, { x: gx, ease: Elastic.easeOut });
+        quake(); lookAtGiant(friends);
+      });
+    }
+    var parts = [[G, def.sounds[0], thud], [m, def.sounds[1], function (d) { pulse(mi, d); }], [c, def.sounds[2], function (d) { wiggle(ci, d); }]].map(function (a) {
+      return {
+        now: function () { a[0].strikeBoth(0.085); a[2](75); a[1](actx.currentTime + 0.075); },
+        hit: function (time, millis) { a[1](time); after(millis - 100, function () { a[0].strikeBoth(0.1); }); a[2](millis); },
+        ch: a[0]
+      };
+    });
+    parts.forEach(function (q) { q.ch.on('up', function () { if (carousel.activeChildIndex === i) q.now(); }); });
+    return { key: def.key, labels: def.labels, icons: def.icons, parts: parts };
+  }
+
+  var kitIcons = [giantRow, hornRow, rattleRow].map(function (r) { return r.symbols[0].style.backgroundImage; });
+  var bands = [];
+  bands[KIT] = { key: 'kit', labels: ['Big drum', 'Hi-hat', 'Snare', 'Tom', 'Horn', 'Rattle'], icons: kitIcons, parts: [
+    { now: boomNow, hit: function (time, millis) { boomSound(time); after(millis - 100, function () { giant.strikeBoth(0.1); }); thump(millis); } },
+    { now: honkNow, hit: function (time, millis) { honk(time); after(millis - 100, function () { hornCh.strikeBoth(0.1); }); squeeze(millis); } },
+    { now: shakeNow, hit: function (time, millis) { rattleSound(time); after(millis - 100, function () { baby.strikeBoth(0.1); }); shake(millis); } }
+  ] };
+  bands[0] = buildBand(0, { key: 'timpani', big: B0.characterBig, kid: B0.characterSmall, sticks: true, shift: [-200, -260], lift: -70,
+    hue: ['hue-rotate(60deg)', 'hue-rotate(160deg)', 'hue-rotate(250deg)'], kidScale: [0.85, 0.6],
+    giant: { art: 'gong', scale: 0.8, y: 120 }, diaper: [230, 120, -70],
+    mediumHold: ['Right', 'trumpet', 62, -20, -0.2, 0.75, 0.15, 0.5], babyHold: ['Left', 'jingle', -20, 50, 0, 0.75, 0.5, 0.2],
+    sounds: [gongSound, trumpetSound, jingleSound], labels: ['Gong', 'Triangle', 'High timpani', 'Low timpani', 'Trumpet', 'Jingle bells'],
+    icons: [icon('<circle cx="20" cy="20" r="15" fill="#b9811a"/><circle cx="20" cy="20" r="11" fill="#e8b945"/><circle cx="20" cy="20" r="4" fill="#fff0b8"/>'),
+      icon('<path d="M3 18h19c6 0 9-4 14-9v23c-5-5-8-9-14-9H3z" fill="#f2b51f"/><path d="M11 11h4v17h-4zM18 11h4v17h-4z" fill="#c98410"/>'),
+      icon('<circle cx="20" cy="20" r="11" fill="none" stroke="#c0392b" stroke-width="4"/><g fill="#f2b51f"><circle cx="20" cy="8" r="5"/><circle cx="31" cy="17" r="5"/><circle cx="27" cy="30" r="5"/><circle cx="13" cy="30" r="5"/><circle cx="9" cy="17" r="5"/></g>')] });
+  bands[2] = buildBand(2, { key: 'woodblock', big: B2.characterBig, kid: B2.characterSmall, sticks: true, shift: [-170, -170],
+    hue: ['hue-rotate(60deg)', 'hue-rotate(150deg)', 'hue-rotate(240deg)'], kidScale: [0.85, 0.6],
+    giant: { art: 'barrel', scale: 0.72, y: 200 }, diaper: [200, 110, -65],
+    mediumHold: ['Right', 'beeper', -37, 62, 0, 0.75, 0.5, 0.7], babyHold: ['Left', 'ratchet', 41, 33, 0, 0.75, 0.27, 0.8],
+    sounds: [barrelSound, beepSound, ratchetSound], labels: ['Metal barrel', 'Clave', 'High woodblock', 'Low woodblock', 'Robot beep', 'Ratchet'],
+    icons: [icon('<path d="M8 8h24v25H8z" fill="#8d9aa6"/><path d="M6 13h28v3H6zM6 24h28v3H6z" fill="#5f6c78"/><ellipse cx="20" cy="8" rx="12" ry="3.5" fill="#c9d2d9"/>'),
+      icon('<path d="M19 3h2v12h-2z" fill="#5f6c78"/><circle cx="20" cy="6" r="4" fill="#ff5a52"/><rect x="6" y="13" width="28" height="22" rx="3" fill="#39465a"/><rect x="10" y="17" width="20" height="7" fill="#7ff0c4"/><circle cx="14" cy="30" r="2.5" fill="#ff5a52"/><circle cx="20" cy="30" r="2.5" fill="#f2b51f"/><circle cx="26" cy="30" r="2.5" fill="#42a5f5"/>'),
+      icon('<path d="M10 20h5v17h-5z" fill="#8a5a2b"/><path d="M8 8h26v13H8z" fill="#c98a4b"/><circle cx="13" cy="14" r="6" fill="#f2b51f"/><path d="M18 12h13v5H18z" fill="#5d3a18"/>')] });
+  bands[3] = buildBand(3, { key: 'conga', big: B3.characterBig, kid: B3.characterBig, shift: [-170, -170],
+    hue: ['hue-rotate(100deg)', 'hue-rotate(190deg)', 'hue-rotate(290deg)'], kidScale: [0.5, 0.36],
+    giant: { art: 'surdo', scale: 0.72, y: 220 }, diaper: [340, 200, -190],
+    mediumHold: ['Right', 'whistle', 110, 0, 0, 1, 0.3, 0.5], babyHold: ['Left', 'maraca', -100, 0, 0, 1.2, 0.5, 0.8],
+    sounds: [surdoSound, whistleSound, maracaSound], labels: ['Surdo drum', 'Cowbell', 'High conga', 'Low conga', 'Whistle', 'Maracas'],
+    icons: [icon('<path d="M7 9h26v24H7z" fill="#1f9d63"/><path d="M7 30l6.5-18L20 30l6.5-18L33 30z" fill="#ffd23f"/><ellipse cx="20" cy="9" rx="13" ry="4" fill="#2d5fb3"/><ellipse cx="20" cy="9" rx="10" ry="2.5" fill="#fff6e3"/><path d="M7 30h26v4H7z" fill="#2d5fb3"/>'),
+      icon('<circle cx="15" cy="23" r="11" fill="#e8413b"/><path d="M14 12h22v8H14z" fill="#e8413b"/><circle cx="15" cy="23" r="4.5" fill="#8f1f1c"/>'),
+      icon('<path d="M18 20h4v17h-4z" fill="#8a5a2b"/><ellipse cx="20" cy="13" rx="9.5" ry="11" fill="#2fa36b"/><path d="M11 11h18v3H11z" fill="#ffd23f"/><path d="M11 16h18v3H11z" fill="#e8413b"/>')] });
+
+  var now = function () { return bands[carousel.activeChildIndex]; };
+  [giantRow, hornRow, rattleRow].forEach(function (row, k) {
+    extraTracks.push({ row: row, hit: function (time, millis) { now().parts[k].hit(time, millis); } });
+  });
 
   // =====================================================================
   // 5. Horn challenge
@@ -37604,18 +37743,18 @@ window.__installMods = function (ctx) {
   var origUpdate = M.MultiSequencer.prototype.update;
   M.MultiSequencer.prototype.update = function () {
     var r = origUpdate.apply(this, arguments);
-    var on = this.playing && this.activeSequencerIndex === KIT;
+    var page = -carousel.container.position.x / carousel.childWidth;
+    carousel.children.forEach(function (p, i) { p.visible = Math.abs(i - page) < 0.99; });
     var b = this.activeSequencer.position * this.activeSequencer.timeSignature;
-    extraChars.forEach(function (x) { if (on) x.ch.setBob(b + x.bob); else x.ch.stopBobbing(); x.ch.update(); });
+    extraChars.forEach(function (x) { if (!carousel.children[x.band].visible) return; if (ms.playing && x.band === carousel.activeChildIndex) x.ch.setBob(b + x.bob); else x.ch.stopBobbing(); x.ch.update(); });
     return r;
   };
 
   // ---------- layout: fit the whole band (giant included) to the window ----------
-  var GK = 1.5;                         // giant is 1.5x the big drummer
   var GY = 740 + 420 * (1 - GK);        // feet level with the big drummer
   var GX = -60 - 640 * GK;              // right edge just left of the cymbal
   var A = GX - 220 * GK - 40, B = 2400; // content box, pair-local
-  var TOP = GY - 443 * GK - 30, BOT = 1190;
+  var TOP = GY - 443 * GK - 130, BOT = 1300;
   function setSeqHeight(h) {
     ms.domElement.style.setProperty('height', h + 'px', 'important');
     ms.sequencers.forEach(function (q) { q.domElement.style.setProperty('height', h + 'px', 'important'); });
@@ -37630,7 +37769,8 @@ window.__installMods = function (ctx) {
     var s = Math.min((Rr - L) / (B - A), (Bp - Tp) / (BOT - TOP));
     var Px = (A + B) / 2 - (L + Rr) / (2 * s);
     var Py = (TOP + BOT) / 2 - (Tp + Bp) / (2 * s);
-    pair.scale.set(s); pair.pivot.set(Px, Py);
+    carousel.setChildWidth(Math.max(carousel.childWidth, (W * 1.1) / sc)); // neighbours stay off screen
+    carousel.children.forEach(function (p) { p.scale.set(s); p.pivot.set(Px, Py); });
     giantX = GX;
     giant.container.scale.set(GK); giant.container.position.set(GX, GY);
     [carousel.nextButton, carousel.prevButton].forEach(function (el) { el.style.marginTop = '0px'; el.style.top = Math.round(avail / 2 - 30) + 'px'; el.style.zIndex = 6; });
@@ -37656,6 +37796,8 @@ window.__installMods = function (ctx) {
     '#bandClear:hover{background:#fafafa}#bandClear:active{transform:scale(.96)}#bandClear:focus-visible,#bandVolume:focus-visible{outline:2px solid #42a5f5;outline-offset:2px}' +
     '#bandControls label{display:flex;align-items:center;color:#777}' +
     '#bandVolume{width:110px;accent-color:#e8413b;cursor:pointer}' +
+    '#bandControls .minor{display:flex;align-items:center;gap:6px;font:600 13px Poppins,Helvetica,Arial,sans-serif;color:#444;background:#fff;border:0;border-radius:16px;padding:6px 12px;box-shadow:0 1px 3px rgba(0,0,0,.18);cursor:pointer}#bandControls .minor svg{width:16px;height:16px;fill:currentColor}#bandControls .minor:hover{background:#fafafa}#bandControls .minor:focus-visible{outline:2px solid #42a5f5;outline-offset:2px}' +
+    '@media (max-width:1100px){#bandControls .minor{padding:6px 8px}#bandControls .minor .label{display:none}}' +
     '.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}' +
     '@media (max-width:560px){#bandControls{gap:5px;right:auto;left:max(10px, env(safe-area-inset-left, 0px))}#bandVolume{width:50px}#bandClear{padding:5px 9px}#bandFull{width:28px;height:28px}}';
   D.head.appendChild(ctlCss);
@@ -37691,9 +37833,8 @@ window.__installMods = function (ctx) {
   ['mousedown', 'touchstart'].forEach(function (ev) { ctl.addEventListener(ev, function (e) { e.stopPropagation(); }); });
 
   // instrument labels on the grid
-  ['Big drum', 'Hi-hat', 'Snare', 'Tom', 'Horn', 'Rattle'].forEach(function (name, i) {
-    var r = seq.domElement.querySelectorAll('.row')[i]; if (!r) return;
-    var lab = D.createElement('span'); lab.className = 'rowLabel'; lab.textContent = name; r.appendChild(lab);
+  var rowLabels = [].slice.call(seq.domElement.querySelectorAll('.row')).map(function (r) {
+    var lab = D.createElement('span'); lab.className = 'rowLabel'; r.appendChild(lab); return lab;
   });
 
   // remember the beat between visits (per browser)
@@ -37703,16 +37844,44 @@ window.__installMods = function (ctx) {
     if (Array.isArray(savedGrid)) gridSlots().forEach(function (row, i) { if (savedGrid[i]) row.forEach(function (sl, b) { if (sl.__setBeat) sl.__setBeat(savedGrid[i][b] === '1', true); }); });
   } catch (e) {}
   var lastGrid = '';
-  setInterval(function () {
+  function saveGrid() {
     var g = gridSlots().map(function (row) { return row.map(function (sl) { return sl.__getBeat && sl.__getBeat() ? '1' : '0'; }).join(''); });
     var j = JSON.stringify(g); if (j !== lastGrid) { lastGrid = j; try { localStorage.setItem('monsterBandGrid', j); } catch (e) {} }
-  }, 700);
+  }
+  setInterval(saveGrid, 700);
+  window.addEventListener('session-save', saveGrid);
 
-  // open on the monster band scene
-  carousel.setActive(KIT); carousel.container.position.x = carousel.targetXPosition;
-  ms.setActiveSequencer(ms.sequencers[KIT]);
+  // ---------- which band is playing: same beat, different monsters and instruments ----------
+  ms.setActiveSequencer(seq);
+  var symbolRows = [].slice.call(seq.domElement.querySelectorAll('.row')).map(function (r) { return [].slice.call(r.querySelectorAll('.symbol')); });
+  function setBand(i) {
+    var b = bands[i], q = ms.sequencers[i];
+    seq.sampler = q.ownSampler; seq.listeners = q.ownListeners;
+    b.labels.forEach(function (name, r) {
+      var img = r === 0 ? b.icons[0] : r > 3 ? b.icons[r - 3] : q.symbolImages[r - 1];
+      rowLabels[r].textContent = name;
+      symbolRows[r].forEach(function (s) { s.style.backgroundImage = img; });
+    });
+    ctx.pairs.forEach(function (p) { p.characterBig.stopBobbing(); p.characterSmall.stopBobbing(); });
+    extraChars.forEach(function (x) { x.ch.stopBobbing(); });
+    try { localStorage.setItem('monsterBandSettings', JSON.stringify({ band: b.key })); } catch (e) {}
+  }
+  ms.sequencers.forEach(function (q) {
+    q.ownSampler = q.sampler; q.ownListeners = q.listeners;
+    q.symbolImages = q.slotElements.map(function (row) { return row[0].__symbol.style.backgroundImage; });
+  });
+  window.__onBand = setBand;
 
-  window.__band = { ms: ms, giant: giant, hornCh: hornCh, baby: baby, conductor: conductor, layout: layout, reward: reward, pair: pair, cc: cc };
+  // open on the band that was playing last time, or the drum kit
+  var startBand = KIT;
+  try {
+    var lastBand = (JSON.parse(localStorage.getItem('monsterBandSettings') || '{}') || {}).band;
+    bands.forEach(function (b, i) { if (b.key === lastBand) startBand = i; });
+  } catch (e) {}
+  carousel.setActive(startBand); carousel.container.position.x = carousel.targetXPosition;
+  setBand(startBand);
+
+  window.__band = { ms: ms, giant: giant, hornCh: hornCh, baby: baby, conductor: conductor, layout: layout, reward: reward, pair: pair, cc: cc, bands: bands, carousel: carousel, seq: seq, setBand: function (i) { carousel.setActive(i); setBand(i); } };
 };
 
 </script>
@@ -37987,7 +38156,7 @@ window.__installMods = function (ctx) {
 
                 // PIXI offers ontap and onclick but both are triggered
                 // even if the user dragged. Gotta manage that ourselves.
-                if ( i === multiSequencer.activeSequencerIndex && !dragged ) { 
+                if ( i === carousel.activeChildIndex && !dragged ) { 
                     
                     //multiSequencer.pause();
 
@@ -38035,34 +38204,19 @@ window.__installMods = function (ctx) {
 
     }
 
+    // The arrows swap which band plays; every band plays the same beat, so the
+    // music carries on without stopping.
     function next() {
         if ( carousel.activeChildIndex < carousel.children.length - 1 ) {
-            var wasPlaying = multiSequencer.playing;//Tone.Transport.state === Tone.State.Started;
-            if (wasPlaying) multiSequencer.pause( );
             carousel.next();
-            multiSequencer.setActiveSequencer( multiSequencer.sequencers[ carousel.activeChildIndex ] );
-            if (wasPlaying) {
-                setTimeout( function( ) {
-                    multiSequencer.play( );
-                },50)
-            }
-
+            if ( window.__onBand ) window.__onBand( carousel.activeChildIndex );
         }
     }
 
     function prev() {
         if ( carousel.activeChildIndex > 0 ) {
-            var wasPlaying = multiSequencer.playing;//Tone.Transport.state === Tone.State.Started;
-            if (wasPlaying) multiSequencer.pause( );
             carousel.prev();
-            multiSequencer.setActiveSequencer( multiSequencer.sequencers[ carousel.activeChildIndex ] );
-            
-            if (wasPlaying) {
-                setTimeout( function( ) {
-                    multiSequencer.play( );
-                },50)
-            }
-            
+            if ( window.__onBand ) window.__onBand( carousel.activeChildIndex );
         }
     }
 
@@ -38078,7 +38232,7 @@ window.__installMods = function (ctx) {
 
             var b = multiSequencer.activeSequencer.position * multiSequencer.activeSequencer.timeSignature;
 
-            if ( multiSequencer.playing && multiSequencer.activeSequencerIndex === i ) {
+            if ( multiSequencer.playing && carousel.activeChildIndex === i ) {
                 pair.characterBig.setBob( b );
                 pair.characterSmall.setBob( b + 0.075 ); // offset so they're not perfectly in sync
             }
@@ -38093,6 +38247,7 @@ window.__installMods = function (ctx) {
 
 } )();
 </script>
+<script src="../session.js" data-app="monster-band" data-name="Monster Band" data-what="beat" data-pieces="monsterBandGrid" data-settings="monsterBandSettings" data-after="bandClear"></script>
 <!--
 Built from Chrome Music Lab "Rhythm" (Google Creative Lab, Apache License 2.0,
 https://github.com/googlecreativelab/chrome-music-lab) with Monster Band additions.

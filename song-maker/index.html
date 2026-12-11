@@ -60,6 +60,8 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 .modal .row button.primary { background: var(--ink); color: #fff; }
 .toast { position: fixed; z-index: 25; left: 50%; transform: translateX(-50%); top: calc(64px + env(safe-area-inset-top, 0px)); font-family: var(--font-display); font-weight: 600; font-size: 16px; background: var(--ink); color: #fff; padding: 8px 16px; border-radius: 999px; pointer-events: none; opacity: 0; transition: opacity .25s; max-width: calc(100% - 32px); text-align: center; }
 .toast.show { opacity: 1; }
+@media (max-width: 1400px) { .dock .minor .label { display: none; } }
+@media (max-width: 1100px) { .dock .label { display: none; } }
 @media (max-width: 760px) { .dock .label, .dock .small { display: none; } .dock .tempo input { width: 80px; } .dock button { padding: 0 10px; } }
 @media (prefers-reduced-motion: reduce) { .toast { transition: none; } }
 </style>
@@ -325,6 +327,7 @@ function setPlaying(on) {
 
 /* ---------- editing ---------- */
 function persist() { save("classsong-v1", song); }
+window.addEventListener("session-save", persist);
 function snapshot() { history.push(JSON.stringify({ melody: song.melody, drums: song.drums })); if (history.length > 200) history.shift(); }
 function undo() { const h = history.pop(); if (!h) { toast("Nothing to undo"); return; } Object.assign(song, JSON.parse(h)); persist(); }
 function cellAt(x, y) {
@@ -473,5 +476,6 @@ function buildSettings() {
 buildRows(); layout(); renderDock(); requestAnimationFrame(loop);
 window.songmaker = { song, state, ensureAudio };
 </script>
+<script src="../session.js" data-app="song-maker" data-name="Class Song Maker" data-what="song" data-pieces="classsong-v1" data-single data-after="btn-settings"></script>
 
 </body></html>

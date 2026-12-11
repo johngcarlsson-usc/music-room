@@ -19,7 +19,7 @@ html,body{height:100%;margin:0;background:var(--ink);color:var(--paper);font-fam
 #stage{position:fixed;inset:0;width:100%;height:100%;display:block}
 video{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
 #bar{position:fixed;top:12px;left:50%;transform:translateX(-50%);display:flex;flex-wrap:wrap;justify-content:center;gap:10px;align-items:center;
-  background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 12px;max-width:calc(100vw - 24px);transition:opacity .25s,transform .25s;z-index:5}
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px 12px;width:max-content;max-width:calc(100vw - 24px);transition:opacity .25s,transform .25s;z-index:5}
 #bar.away{opacity:0;transform:translate(-50%,-16px);pointer-events:none}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{all:unset;cursor:pointer;padding:8px 14px;font-size:16px;color:var(--muted)}
@@ -29,7 +29,9 @@ label{display:flex;gap:6px;align-items:center;font-size:15px;color:var(--muted)}
 select{font:inherit;color:var(--paper);background:#2a2548;border:1px solid var(--line);border-radius:8px;padding:7px 8px}
 #scale-own{font:16px ui-monospace,Consolas,monospace;color:var(--paper);background:#2a2548;border:1px solid var(--line);border-radius:8px;padding:7px 8px;width:15em}
 #scale-own.bad{border-color:#ffb4a8;box-shadow:0 0 0 2px #ffb4a8}
-#fs,#open-ed{all:unset;cursor:pointer;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px}
+#fs,#open-ed,#bar .minor{all:unset;cursor:pointer;padding:8px 12px;border:1px solid var(--line);border-radius:10px;font-size:15px}
+#bar .minor svg{display:none}
+#bar .minor:focus-visible{outline:3px solid #fff;outline-offset:-3px}
 [hidden]{display:none!important}
 #front{position:fixed;inset:0;display:grid;place-items:center;padding:24px;z-index:10;
   background:radial-gradient(circle at 50% 110%,#3a2b7a,var(--ink) 65%)}
@@ -205,6 +207,7 @@ const SET_KEY='hand-band-settings';
 let settings={sound:'marimba',scale:'pent',own:'C4 D E G A C5'};
 try{Object.assign(settings,JSON.parse(localStorage.getItem(SET_KEY)||'{}'))}catch(e){}
 const saveSettings=()=>{try{localStorage.setItem(SET_KEY,JSON.stringify(settings))}catch(e){}};
+addEventListener('session-save',saveSettings);
 function scaleNotes(){
   if(settings.scale==='custom'){const p=parseOwn(settings.own);if(!p.err)return p.notes}
   const steps=SCALES[settings.scale]||SCALES.pent;
@@ -794,5 +797,6 @@ $('fs').onclick=()=>document.fullscreenElement?document.exitFullscreen():documen
 resize();requestAnimationFrame(frame);
 window.__hb={sus,get settings(){return settings},get mine(){return mine},allSongs,get fires(){return fires},feedHands,liveHands,state,PARSED,get pads(){return pads},get lanes(){return lanes},get fall(){return fall},setMode,get lm(){return trk},parseSong,get detMs(){return detMs}};
 </script>
+<script src="../session.js" data-app="hand-band" data-name="Hand Band" data-what="songs and sounds" data-pieces="hand-band-songs" data-settings="hand-band-settings" data-allow-empty data-after="open-ed"></script>
 </body>
 </html>

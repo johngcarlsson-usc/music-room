@@ -40,7 +40,7 @@ body { margin: 0; background: var(--paper); color: var(--ink); font-family: var(
 button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .pill svg { width: 22px; height: 22px; fill: currentColor; flex: none; }
 .tools { position: fixed; z-index: 5; top: calc(10px + env(safe-area-inset-top, 0px)); right: max(16px, env(safe-area-inset-right, 0px)); }
-.dock { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); max-width: calc(100% - 32px); }
+.dock { position: fixed; z-index: 5; left: 50%; transform: translateX(-50%); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: max-content; max-width: calc(100% - 32px); }
 .dock .play { width: 60px; height: 60px; min-width: 60px; padding: 0; background: var(--ink); color: #fff; }
 .dock .play:hover { background: #3c3b46; }
 .dock .play svg { width: 28px; height: 28px; }
@@ -98,13 +98,14 @@ button:focus-visible, select:focus-visible, input:focus-visible { outline: 3px s
 
 .toast { position: fixed; z-index: 25; left: 50%; transform: translateX(-50%); top: calc(72px + env(safe-area-inset-top, 0px)); font-family: var(--font-display); font-weight: 600; font-size: 16px; background: var(--ink); color: #fff; padding: 8px 16px; border-radius: 999px; pointer-events: none; opacity: 0; transition: opacity .25s; max-width: calc(100% - 32px); text-align: center; }
 .toast.show { opacity: 1; }
+@media (max-width: 1100px) { .dock .minor .label { display: none; } }
 @media (max-width: 700px) {
   .pill .label { display: none; }
   .titlechip small { display: none; }
   .pill button { min-width: 40px; height: 44px; padding: 0 8px; font-size: 15px; }
   .dock .play { width: 50px; height: 50px; min-width: 50px; }
   .dock .sep { display: none; }
-  .dock { gap: 0; }
+  .dock { gap: 0; overflow-x: auto; }
   .paints { bottom: calc(76px + env(safe-area-inset-bottom, 0px)); justify-content: flex-start; }
   .chip { height: 36px; font-size: 14px; }
 }
@@ -742,6 +743,7 @@ function restore(list) { state.items = (list || []).filter(o => KINDS[o.kind]).m
 function pushHistory() { state.history.push(serial()); if (state.history.length > 100) state.history.shift(); }
 function undo() { if (state.pending) { clearTimeout(state.pending.timer); state.pending = null; return; } if (!state.history.length) { toast("Nothing to undo"); return; } restore(state.history.pop()); persist(); }
 function persist() { state.version++; save("ks3-drawing", serial()); }
+window.addEventListener("session-save", persist);
 
 /* ---------- drawing ---------- */
 function bump(it, ev) { it.bumpT = performance.now(); it.bumpEv = ev; }
@@ -992,5 +994,6 @@ if (saved && saved.length) restore(saved); else { demo(); setTimeout(() => toast
 requestAnimationFrame(loop);
 window.studio = { state, S, INSTRUMENTS, KINDS, AUTO_SETS, RULES, recognise, measure, events, makeItem, ensureAudio, inst, notes: () => NOTES };
 </script>
+<script src="../session.js" data-app="kandinsky" data-name="Kandinsky Studio" data-what="drawing" data-pieces="ks3-drawing" data-settings="ks3-settings" data-after="btn-settings"></script>
 
 </body></html>
